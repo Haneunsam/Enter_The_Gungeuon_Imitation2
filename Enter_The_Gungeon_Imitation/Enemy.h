@@ -1,10 +1,11 @@
 ﻿#pragma once
 #include "GameObject.h"
-#include "Bullet.h" // ★ 총알 클래스 포함
+#include "Bullet.h"
 #include "Weapon.h"
 #include <vector>
 
 class Map;
+class Game;
 
 class Enemy : public GameObject {
 public:
@@ -12,56 +13,86 @@ public:
     ~Enemy();
 
     void Update(float deltaTime, Vector2D playerPos);
-    void Render(SDL_Renderer* ren) override; // ★ 적의 총알을 그리기 위해 추가
-
+    void Render(SDL_Renderer* ren) override;
 
     bool IsDead() const { return isFullyDead && bullets.empty(); }
     bool IsAlive() const { return hp > 0; }
     void TakeDamage(double damage, Vector2D bulletDir);
 
-    // ★ Game.cpp에서 적의 총알과 플레이어의 충돌을 검사할 때 꺼내 쓸 탄창
     std::vector<Bullet*>& GetBullets() { return bullets; }
-
     void SetMap(Map* map) { levelMap = map; }
 
 private:
+    // -------------------------------------------------------------
+    // [1. 헬퍼 함수 - 로직 분리]
+    // -------------------------------------------------------------
+    Vector2D GetWorldCenter() const;
+    void ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, float distance);
+    void UpdateDeathAnimation();
+    void UpdateAnimation(int delay);
+    void FinalizePosition(float deltaTime, bool canPassPit = false);
+
+    // -------------------------------------------------------------
+    // [2. 데이터 멤버 - 컴포넌트 및 기본 정보]
+    // -------------------------------------------------------------
     Map* levelMap;
     double hp;
-
-    Weapon* equippedGun;
     SDL_Renderer* pRenderer;
+
+    // 무기 및 발사체
+    Weapon* equippedGun;
     std::vector<Bullet*> bullets;
     Uint32 lastFireTime;
     int fireRate;
 
     // -------------------------------------------------------------
-    // ★ 넉백 및 피격/사망 상태 관리
+    // [3. 애니메이션 제어 변수]
     // -------------------------------------------------------------
-    bool isHit;                 // 현재 피격(경직) 상태인가?
-    Uint32 hitStartTime;        // 피격당한 시간
-    Vector2D knockbackVelocity; // 넉백으로 밀려나는 속도
+    std::vector<SDL_Rect>* targetAnim;
+    int animDelay;
+    float deathScale = 1.0f;
+    Vector2D aimDir;
 
-    bool isRecovering;          // 자세 복구 중인가?
-    Uint32 recoveryStartTime;   // 복구 시작 시간
+    std::vector<SDL_Rect> idleSideFrames, walkSideFrames;
+    std::vector<SDL_Rect> idleDownFrames, walkDownFrames;
+    std::vector<SDL_Rect> idleUpFrames, walkUpFrames;
+    std::vector<SDL_Rect> hitFrames, dieFrames;
 
-    bool isDying;               // 죽는 애니메이션 재생 중인가?
-    bool isDeadAnimationFinished; // 죽는 애니메이션이 끝났는가? (이때 진짜 삭제됨)
+    Uint32 deathStartTime;
+
+    // -------------------------------------------------------------
+    // [4. 상태 제어 변수 (State Flags)]
+    // -------------------------------------------------------------
+    bool isHit;
+    Uint32 hitStartTime;
+    Vector2D knockbackVelocity;
+
+    bool isRecovering;
+    Uint32 recoveryStartTime;
+
+    bool isDying;
     bool isFullyDead;
+    bool isDeadAnimationFinished;
+    bool isFalling = false;
 
-    // ★ 피격/사망 애니메이션 양식 (TODO: 좌표 채우기)
-    std::vector<SDL_Rect> hitFrames;
-    std::vector<SDL_Rect> dieFrames;
-    Uint32 deathStartTime;    // 죽기 시작한 시간 기록
+    bool isAgro;
+    bool isAiming;
+    uint32_t aimStartTime;
 
+    // -------------------------------------------------------------
+    // [5. AI 및 행동 제어]
+    // -------------------------------------------------------------
     enum class AIState { IDLE, WANDER, CHASE, RETREAT, HIT, RECOVER, DYING };
     AIState currentState;
 
-    // 정찰(Wander) 관련 변수
-    Uint32 stateTimer;      // 현재 동작(대기 또는 걷기)을 유지할 시간
-    int stateDuration;      // 설정된 유지 시간 (ms)
-    Vector2D wanderDir;     // 현재 정찰 중인 방향
+    Uint32 stateTimer;
+    int stateDuration;
+    Vector2D wanderDir;
 
-    void ChooseNewWanderState(); // 다음 정찰 동작을 결정하는 함수
-
-
+    std::vector<Vector2D> currentPath; // 현재 이동 중인 경로
+    int pathIndex = 0;                 // 현재 목표로 하는 경로 내의 노드 번호
+    int wallAvoidSign = 0;             // -1: left, +1: right
+    Uint32 wallAvoidLockUntil = 0;     // 우회 방향 고정 해제 시각
+    int strafeSign = 1;                // -1: right strafe, +1: left strafe
+    Uint32 strafeSwitchTime = 0;       // 좌/우(상/하) 스트레이프 전환 시각
 };

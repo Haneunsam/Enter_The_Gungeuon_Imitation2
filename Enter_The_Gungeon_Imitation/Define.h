@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ==========================================
 // [1. 해상도 및 카메라 설정]
@@ -54,3 +54,10 @@ constexpr float KNOCKBACK_FRICTION = 5.0f;
 constexpr int HIT_DURATION = 200;       // 넉백으로 밀려나는 시간
 constexpr int RECOVERY_DURATION = 200;  // 넉백 후 자세 잡는 시간 (추가됨)
 
+// [7. 지형 타입 정의]
+constexpr int TILE_FLOOR = 0;
+constexpr int TILE_WALL  = 1;
+constexpr int TILE_PIT   = 7; // ★ 구덩이 추가 (구르기로만 통과)
+
+// [8. 잠입용 시야 설정]
+constexpr float ENEMY_SIGHT_CHECK_STEP = 20.0f; // 시야 체크 정밀도

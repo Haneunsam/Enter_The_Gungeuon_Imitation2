@@ -1,28 +1,49 @@
 ﻿#pragma once
 #include "Define.h"
+#include "Vector2D.h"
 #include <SDL.h>
 #include <SDL_image.h>
+#include <vector>   // ★ 추가: std::vector를 사용하기 위해 필요합니다.
+
+// A* 길찾기를 위한 노드 구조체
+struct Node {
+    int x, y;
+    int g, h, f;
+    Node* parent;
+    Node(int x, int y, Node* p = nullptr) : x(x), y(y), parent(p), g(0), h(0), f(0) {}
+};
 
 class Map {
 public:
     Map(SDL_Renderer* ren);
     ~Map();
 
-    void DrawMap(); // 맵을 화면에 그리는 함수
+    void DrawMap();
 
-    // 월드 AABB(스프라이트 히트박스)가 DrawMap에서 쓰는 벽 dst와 같은 크기·오프셋으로 막힘
-    void ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, float hitboxH) const;
+    // 물리 및 시야 체크
+    void ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, float hitboxH, bool isRolling = false) const;
+    bool HasLineOfSight(Vector2D start, Vector2D end) const;
+    bool IsWallAt(float px, float py) const;
+
+    // ★ 추가: 총알은 구덩이를 통과하도록 전용 함수 생성
+    bool IsBulletBlocked(float px, float py) const;
+
+    int GetTileType(int col, int row) const {
+        if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) return 1;
+        return mapArray[row][col];
+    }
+
+    // ★ 핵심 추가: 이 선언이 없으면 Map.cpp에서 Map::FindPath를 구현할 때 오류가 납니다.
+    std::vector<Vector2D> FindPath(Vector2D startPos, Vector2D targetPos);
 
 private:
-    // 타일당 최대 2개(아래 모서리 = 옆벽 + 아래벽 띠)
     void GatherWallWorldRects(int col, int row, SDL_Rect rects[2], int& count) const;
 
     SDL_Renderer* renderer;
-    SDL_Texture* tileTexture; // walls_floor.png 이미지를 담을 변수
+    SDL_Texture* tileTexture;
 
     SDL_Rect srcRect, destRect;
 
-    // 타일맵 배열 (일단 20x15 크기의 방을 가정해 보겠습니다)
-    // 0: 바닥, 1: 벽
+    // 타일맵 배열
     int mapArray[ROOM_TILES_H][ROOM_TILES_W];
 };

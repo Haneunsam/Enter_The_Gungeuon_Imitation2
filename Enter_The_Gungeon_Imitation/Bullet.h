@@ -15,8 +15,13 @@ public:
 
     void Update(float deltaTime) override;
 
+    void Render(SDL_Renderer* ren);
+
     // 이 총알이 수명이 다했는지 확인하는 함수
     bool IsDead() const { return dead; }
+
+    // ★ 추가: 현재 총알의 중심 좌표를 반환
+    Vector2D GetPosition() const { return Vector2D(position.x + width / 2, position.y + height / 2); }
 
     // 총알을 지우는 함수 (충돌 시 호출)
     void Destroy() { dead = true; }
@@ -28,4 +33,6 @@ private:
     bool dead;
     double damage;
     int lifeMs;
+
+    double angle;
 };

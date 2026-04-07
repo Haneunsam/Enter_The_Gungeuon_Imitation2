@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include <math.h>
+#include <cmath>
 
 class Vector2D {
 public:
@@ -8,7 +8,7 @@ public:
     Vector2D(float x = 0.0f, float y = 0.0f) : x(x), y(y) {}
 
     float Length() const {
-        return sqrt((x * x) + (y * y));
+        return std::sqrt((x * x) + (y * y));
     }
 
     // +=, -=, *= 는 내 자신을 변화시키는 게 맞습니다.
@@ -37,5 +37,13 @@ public:
             x /= l;
             y /= l;
         }
+    }
+
+    Vector2D Normalized() const {
+        float l = Length();
+        if (l > 0) {
+            return Vector2D(x / l, y / l);
+        }
+        return Vector2D(0, 0);
     }
 };

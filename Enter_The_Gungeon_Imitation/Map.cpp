@@ -2,44 +2,44 @@
 #include "Define.h"
 #include "Game.h"
 #include <iostream>
+#include <cmath>
+#include <algorithm>
+
+// Define.h에 정의되어 있지 않다면 여기서 사용합니다.
+#ifndef ENEMY_SIGHT_CHECK_STEP
+#define ENEMY_SIGHT_CHECK_STEP 16.0f 
+#endif
 
 namespace {
-// DrawMap의 타입 2·3·4 벽과 동일해야 함 (세로 벽 두께, 아래벽 y 보정)
-constexpr int kSideWallThickness = 30;
-constexpr int kBottomWallYOffset = 8;
+    constexpr int kSideWallThickness = 30;
+    constexpr int kBottomWallYOffset = 8;
 
-SDL_Rect BottomWallBarWorldRect(int wx, int wy) {
-    const int offset = (TILE_PIXEL / 2) - (kSideWallThickness / 2);
-    const int ax = wx + offset;
-    const int ay = wy + offset + kBottomWallYOffset;
-    const int cx = ax + kSideWallThickness / 2;
-    const int cy = ay + TILE_PIXEL / 2;
-    return { cx - TILE_PIXEL / 2, cy - kSideWallThickness / 2, TILE_PIXEL, kSideWallThickness };
+    SDL_Rect BottomWallBarWorldRect(int wx, int wy) {
+        const int offset = (TILE_PIXEL / 2) - (kSideWallThickness / 2);
+        const int ax = wx + offset;
+        const int ay = wy + offset + kBottomWallYOffset;
+        const int cx = ax + kSideWallThickness / 2;
+        const int cy = ay + TILE_PIXEL / 2;
+        return { cx - TILE_PIXEL / 2, cy - kSideWallThickness / 2, TILE_PIXEL, kSideWallThickness };
+    }
 }
-} // namespace
 
 Map::Map(SDL_Renderer* ren) : renderer(ren), tileTexture(nullptr) {
-
-    // ★ 타일 이미지 불러오기 (walls_floor.png)
     SDL_Surface* tempSurface = IMG_Load("walls_floor.png");
     if (tempSurface) {
         tileTexture = SDL_CreateTextureFromSurface(renderer, tempSurface);
         SDL_FreeSurface(tempSurface);
     }
     else {
-        tileTexture = nullptr;
         std::cout << "타일 이미지 로드 실패!" << std::endl;
     }
 
-    // ★ 임시 맵 디자인 (0: 바닥, 1: 벽)
-    // 화면 테두리는 1(벽), 내부는 0(바닥)으로 채웠습니다.
-    // ★ 왼쪽 줄을 3에서 4로 바꿨습니다!
     int tempMap[ROOM_TILES_H][ROOM_TILES_W] = {
         {5,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,5},
         {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
-        {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
-        {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
-        {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
+        {4,0,7,7,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
+        {4,0,7,7,7,0,0,0,8,8,8,0,0,0,0,0,0,0,0,3},
+        {4,0,0,0,0,0,0,0,8,8,8,0,0,0,0,0,0,0,0,3},
         {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
         {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
         {4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3},
@@ -52,19 +52,134 @@ Map::Map(SDL_Renderer* ren) : renderer(ren), tileTexture(nullptr) {
         {6,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,6}
     };
 
-    // tempMap의 내용을 mapArray로 복사
     for (int row = 0; row < ROOM_TILES_H; row++) {
         for (int col = 0; col < ROOM_TILES_W; col++) {
             mapArray[row][col] = tempMap[row][col];
         }
     }
-
-    destRect.w = TILE_PIXEL;
-    destRect.h = TILE_PIXEL;
 }
 
 Map::~Map() {
     if (tileTexture) SDL_DestroyTexture(tileTexture);
+}
+
+bool Map::HasLineOfSight(Vector2D start, Vector2D end) const {
+    float dx = end.x - start.x;
+    float dy = end.y - start.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+
+    if (dist < 1.0f) return true;
+
+    // 단위 벡터(방향) 계산
+    float unitX = dx / dist;
+    float unitY = dy / dist;
+
+    float checkedDist = 0;
+    while (checkedDist < dist) {
+        // start + (방향 * 거리) 를 수동으로 계산
+        float checkX = start.x + (unitX * checkedDist);
+        float checkY = start.y + (unitY * checkedDist);
+
+        int col = static_cast<int>(checkX) / TILE_PIXEL;
+        int row = static_cast<int>(checkY) / TILE_PIXEL;
+
+        if (col >= 0 && col < ROOM_TILES_W && row >= 0 && row < ROOM_TILES_H) {
+            const int type = mapArray[row][col];
+            // 시야 차단은 "벽"만 대상으로 하되, 타일 전체가 아닌 실제 충돌 박스 기준으로 판정합니다.
+            if ((type >= 1 && type <= 6) || type == 8) {
+                SDL_Rect wallRects[2];
+                int nWalls = 0;
+                if (type == 8) {
+                    // 중앙 장애물(8번)은 시야 차단을 좀 더 크게 잡아
+                    // 벽에 붙은 플레이어를 직접 보려고 벽에 비비는 현상을 줄입니다.
+                    wallRects[0] = { col * TILE_PIXEL, row * TILE_PIXEL, TILE_PIXEL, TILE_PIXEL };
+                    nWalls = 1;
+                }
+                else {
+                    GatherWallWorldRects(col, row, wallRects, nWalls);
+                }
+                const int px = static_cast<int>(checkX);
+                const int py = static_cast<int>(checkY);
+
+                for (int i = 0; i < nWalls; ++i) {
+                    const SDL_Rect& r = wallRects[i];
+                    if (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) {
+                        return false;
+                    }
+                }
+            }
+        }
+        checkedDist += ENEMY_SIGHT_CHECK_STEP;
+    }
+    return true;
+}
+
+bool Map::IsWallAt(float px, float py) const {
+    int col = static_cast<int>(px) / TILE_PIXEL;
+    int row = static_cast<int>(py) / TILE_PIXEL;
+
+    if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) return true;
+
+    SDL_Rect wallRects[2];
+    int nWalls = 0;
+    GatherWallWorldRects(col, row, wallRects, nWalls);
+
+    const int ipx = static_cast<int>(px);
+    const int ipy = static_cast<int>(py);
+    constexpr int kAiWallPadding = 0; // 하드 벽 판정은 실제 벽 크기만 사용
+    for (int i = 0; i < nWalls; ++i) {
+        SDL_Rect r = wallRects[i];
+        r.x -= kAiWallPadding;
+        r.y -= kAiWallPadding;
+        r.w += kAiWallPadding * 2;
+        r.h += kAiWallPadding * 2;
+        if (ipx >= r.x && ipx < r.x + r.w && ipy >= r.y && ipy < r.y + r.h) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Map::IsBulletBlocked(float px, float py) const {
+    int col = (int)px / TILE_PIXEL;
+    int row = (int)py / TILE_PIXEL;
+    if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) return true;
+
+    const int type = mapArray[row][col];
+    if (type == 0 || type == 7) return false; // 바닥/구덩이 통과
+
+    const int ipx = static_cast<int>(px);
+    const int ipy = static_cast<int>(py);
+
+    if (type == 5) {
+        // 5번 모서리의 무적 지대 제거:
+        // 타일 전체가 아니라 "상단 + 측면"만 총알 차단으로 처리합니다.
+        constexpr int kCornerThickness = 30;
+        const int wx = col * TILE_PIXEL;
+        const int wy = row * TILE_PIXEL;
+
+        SDL_Rect topBar = { wx, wy, TILE_PIXEL, kCornerThickness };
+        SDL_Rect sideBar = { wx, wy, kCornerThickness, TILE_PIXEL };
+        if (col == ROOM_TILES_W - 1) {
+            sideBar = { wx + TILE_PIXEL - kCornerThickness, wy, kCornerThickness, TILE_PIXEL };
+        }
+
+        const bool hitTop = (ipx >= topBar.x && ipx < topBar.x + topBar.w && ipy >= topBar.y && ipy < topBar.y + topBar.h);
+        const bool hitSide = (ipx >= sideBar.x && ipx < sideBar.x + sideBar.w && ipy >= sideBar.y && ipy < sideBar.y + sideBar.h);
+        return hitTop || hitSide;
+    }
+
+    SDL_Rect wallRects[2];
+    int nWalls = 0;
+    GatherWallWorldRects(col, row, wallRects, nWalls);
+    for (int i = 0; i < nWalls; ++i) {
+        const SDL_Rect& r = wallRects[i];
+        if (ipx >= r.x && ipx < r.x + r.w && ipy >= r.y && ipy < r.y + r.h) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void Map::GatherWallWorldRects(int col, int row, SDL_Rect rects[2], int& count) const {
@@ -74,52 +189,61 @@ void Map::GatherWallWorldRects(int col, int row, SDL_Rect rects[2], int& count) 
     const int wy = row * TILE_PIXEL;
 
     switch (type) {
-    case 0:
-        return;
     case 1:
+        // 외곽 상단 벽: 여전히 타일 전체를 막아 탈출 방지
         rects[count++] = { wx, wy, TILE_PIXEL, TILE_PIXEL };
-        return;
-    case 2:
-        rects[count++] = BottomWallBarWorldRect(wx, wy);
-        return;
-    case 3:
-        rects[count++] = { wx + TILE_PIXEL - kSideWallThickness, wy, kSideWallThickness, TILE_PIXEL };
-        return;
-    case 4:
-        rects[count++] = { wx, wy, kSideWallThickness, TILE_PIXEL };
-        return;
-    case 5:
+        break;
+
+    case 8:
+        // 중앙 장애물 벽: 큰 블럭처럼 타일 전체를 막습니다.
         rects[count++] = { wx, wy, TILE_PIXEL, TILE_PIXEL };
-        return;
-    case 6: {
-        // 아래 모서리: 셀 전체 막지 않음 — 옆면(타입 4/3과 동일 두께) + 아래벽 가로 띠만
+        break;
+
+    case 7: // 구덩이
+        rects[count++] = { wx, wy, TILE_PIXEL, TILE_PIXEL };
+        break;
+
+    case 3: // 오른쪽 사이드 벽 (정상 수치 16px)
+        rects[count++] = { wx + TILE_PIXEL - 16, wy, 16, TILE_PIXEL };
+        break;
+
+    case 4: // 왼쪽 사이드 벽
+        rects[count++] = { wx, wy, 16, TILE_PIXEL };
+        break;
+
+    case 5: // 상단 모서리 (타일 전체)
+        rects[count++] = { wx, wy, TILE_PIXEL, TILE_PIXEL };
+        break;
+
+    case 6: // 하단 모서리
         rects[count++] = BottomWallBarWorldRect(wx, wy);
-        if (col == 0) {
-            rects[count++] = { wx, wy, kSideWallThickness, TILE_PIXEL };
-        }
-        else if (col == ROOM_TILES_W - 1) {
-            rects[count++] = { wx + TILE_PIXEL - kSideWallThickness, wy, kSideWallThickness, TILE_PIXEL };
-        }
-        return;
-    }
-    default:
-        return;
+        if (col == 0) rects[count++] = { wx, wy, 20, TILE_PIXEL };
+        else if (col == ROOM_TILES_W - 1) rects[count++] = { wx + TILE_PIXEL - 20, wy, 20, TILE_PIXEL };
+        break;
     }
 }
 
-void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, float hitboxH) const {
+void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, float hitboxH, bool isRolling) const {
     const int iw = static_cast<int>(hitboxW);
     const int ih = static_cast<int>(hitboxH);
 
-    for (int iter = 0; iter < 16; ++iter) {
+    // 8번의 반복으로 충돌을 정밀하게 분리
+    for (int iter = 0; iter < 8; ++iter) {
         SDL_Rect p = { static_cast<int>(posX), static_cast<int>(posY), iw, ih };
         bool separated = false;
 
         for (int row = 0; row < ROOM_TILES_H && !separated; ++row) {
             for (int col = 0; col < ROOM_TILES_W && !separated; ++col) {
+
+                int tileType = mapArray[row][col]; // ★ 변수 선언
+
+                // ★ 핵심: 구덩이(7)타일인데 구르는 중(isRolling)이면 물리 충돌을 무시하고 지나감
+                if (tileType == 7 && isRolling) continue;
+
                 SDL_Rect wallRects[2];
                 int nWalls = 0;
                 GatherWallWorldRects(col, row, wallRects, nWalls);
+
                 for (int wi = 0; wi < nWalls && !separated; ++wi) {
                     const SDL_Rect& wall = wallRects[wi];
                     if (!SDL_HasIntersection(&p, &wall)) continue;
@@ -128,6 +252,7 @@ void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, f
                     const int overlapRight = (wall.x + wall.w) - p.x;
                     const int overlapTop = (p.y + p.h) - wall.y;
                     const int overlapBottom = (wall.y + wall.h) - p.y;
+
                     const int minH = (overlapLeft < overlapRight) ? overlapLeft : overlapRight;
                     const int minV = (overlapTop < overlapBottom) ? overlapTop : overlapBottom;
 
@@ -143,7 +268,6 @@ void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, f
                 }
             }
         }
-
         if (!separated) break;
     }
 }
@@ -151,89 +275,236 @@ void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, f
 void Map::DrawMap() {
     if (!tileTexture) return;
 
-    int type = 0;
-    int cornerCount = 0;
-
     for (int row = 0; row < ROOM_TILES_H; row++) {
         for (int col = 0; col < ROOM_TILES_W; col++) {
-            type = mapArray[row][col];
+            int type = mapArray[row][col];
 
-            // ---------------------------------------------------------
-            // ★ 1. 무조건 바닥을 먼저 베이스로 깝니다! (틈새 방지 핵심)
-            // ---------------------------------------------------------
-            destRect.w = TILE_PIXEL;
-            destRect.h = TILE_PIXEL;
-            destRect.x = (col * TILE_PIXEL) - Game::camera.x;
-            destRect.y = (row * TILE_PIXEL) - Game::camera.y;
-
-            // 바닥 이미지 좌표 (0번 타입)
+            // 1. 기본 바닥 그리기
+            destRect = { (col * TILE_PIXEL) - Game::camera.x, (row * TILE_PIXEL) - Game::camera.y, TILE_PIXEL, TILE_PIXEL };
             srcRect = { 5, 151, 38, 29 };
             SDL_RenderCopy(renderer, tileTexture, &srcRect, &destRect);
 
-            // ---------------------------------------------------------
-            // ★ 2. 그 위에 벽 타입(1~4)이 있다면 '추가로' 덮어씌워 그립니다.
-            // ---------------------------------------------------------
-            if (type == 0) continue; // 바닥만 있는 칸은 여기서 끝!
+            if (type == 0) continue;
 
+            // 2. 변수 초기화
             double rotationAngle = 0.0;
             SDL_RendererFlip flip = SDL_FLIP_NONE;
+            SDL_Rect currentDest = destRect;
 
-            if (type == 1) { // 위벽
-                // 원본 35x41 적용
-                srcRect = { 5, 38, 35, 41 }; // (예시 좌표, 실제 35x41 위치로 수정)
-                // 코너·셀 크기는 TILE_PIXEL과 맞춤
+            if (type == 1 || type == 8) { // 위벽
+                srcRect = { 5, 38, 35, 41 };
             }
             else if (type == 2) { // 아래벽
-                srcRect = { 178, 240, 8, 36 }; // 세로 36 적용
+                srcRect = { 178, 240, 8, 36 };
                 rotationAngle = 90.0;
-                flip = SDL_FLIP_NONE;
-
-                destRect.w = kSideWallThickness;
-                destRect.h = TILE_PIXEL;
-
-                int offset = (TILE_PIXEL / 2) - (destRect.w / 2);
-                destRect.x += offset;
-                destRect.y += offset + kBottomWallYOffset;
+                currentDest.w = kSideWallThickness;
+                currentDest.h = TILE_PIXEL;
+                int offset = (TILE_PIXEL / 2) - (currentDest.w / 2);
+                currentDest.x += offset;
+                currentDest.y += offset + kBottomWallYOffset;
             }
             else if (type == 3) { // 오른쪽벽
-                srcRect = { 178, 240, 8, 36 }; // 세로 36 적용
-                destRect.w = kSideWallThickness;
-                destRect.h = TILE_PIXEL;
-                destRect.x += (TILE_PIXEL - destRect.w);
+                srcRect = { 178, 240, 8, 36 };
+                currentDest.w = kSideWallThickness;
+                currentDest.x += (TILE_PIXEL - currentDest.w);
             }
             else if (type == 4) { // 왼쪽벽
-                srcRect = { 178, 240, 8, 36 }; // 세로 36 적용
+                srcRect = { 178, 240, 8, 36 };
                 flip = SDL_FLIP_HORIZONTAL;
-                destRect.w = kSideWallThickness;
-                destRect.h = TILE_PIXEL;
-                // 왼쪽 끝이므로 x 이동 없음
+                currentDest.w = kSideWallThickness;
             }
-            else if (type == 5) { // 윗 모서리들
-                srcRect = { 52, 4, 30, 30 }; // 원본 30x30
-                // destRect는 기본 96x96 유지
+            else if (type == 5) { // 위 모서리
+                srcRect = { 52, 4, 30, 30 };
+                if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL;
+            }
+            else if (type == 6) { // 아래 모서리
+                srcRect = { 161, 32, 30, 30 };
+                if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL;
+            }
+            else if (type == 7) {
+                // ★ 구덩이: 스프라이트 대신 검은색 사각형으로 그리기
+                /* 기존 스프라이트 로직 주석 처리
+                srcRect = { 100, 100, 32, 32 };
+                SDL_RenderCopyEx(renderer, tileTexture, &srcRect, &currentDest, rotationAngle, nullptr, flip);
+                */
 
-                if (cornerCount == 0) {
-                    cornerCount++;
-                }
-                else {
-                    flip = SDL_FLIP_HORIZONTAL;
-                    cornerCount = 0;
-                }
-            }
-            else if (type == 6) { // 아래 모서리들
-                srcRect = { 161, 32, 30, 30 }; // 원본 30x30
-                // destRect는 기본 96x96 유지
+                // 검은색(R:0, G:0, B:0) 설정
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                // 현재 타일 위치에 꽉 차는 검은색 사각형 렌더링
+                SDL_RenderFillRect(renderer, &currentDest);
 
-                if (cornerCount == 0) {
-                    cornerCount++;
-                }
-                else {
-                    flip = SDL_FLIP_HORIZONTAL;
-                    cornerCount = 0;
-                }
+                // 다음 렌더링을 위해 그리기 색상을 기본 흰색으로 복구 (중요)
+                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+                continue; // 구덩이는 여기서 그리기가 끝났으므로 다음 타일로
             }
-            // 벽 그리기 (이미 바닥이 그려진 상태 위에 올라갑니다)
-            SDL_RenderCopyEx(renderer, tileTexture, &srcRect, &destRect, rotationAngle, nullptr, flip);
+
+            // 일반 벽(1~6) 그리기
+            SDL_RenderCopyEx(renderer, tileTexture, &srcRect, &currentDest, rotationAngle, nullptr, flip);
         }
     }
+}
+
+std::vector<Vector2D> Map::FindPath(Vector2D startPos, Vector2D targetPos) {
+    int startCol = (int)startPos.x / TILE_PIXEL;
+    int startRow = (int)startPos.y / TILE_PIXEL;
+    int targetCol = (int)targetPos.x / TILE_PIXEL;
+    int targetRow = (int)targetPos.y / TILE_PIXEL;
+
+    // 1. 예외 처리
+    if (startCol == targetCol && startRow == targetRow) return {};
+
+    const auto isTileBlocked = [this](int col, int row) -> bool {
+        if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) return true;
+        const float centerX = col * TILE_PIXEL + TILE_PIXEL * 0.5f;
+        const float centerY = row * TILE_PIXEL + TILE_PIXEL * 0.5f;
+        const float probe = 10.0f;
+        return IsWallAt(centerX, centerY) ||
+            IsWallAt(centerX + probe, centerY) ||
+            IsWallAt(centerX - probe, centerY) ||
+            IsWallAt(centerX, centerY + probe) ||
+            IsWallAt(centerX, centerY - probe);
+        };
+
+    // 플레이어가 벽 안으로 들어간 경우에도 추적을 유지하기 위해
+    // 목표 타일이 막혀 있으면 가장 가까운 이동 가능 타일로 보정합니다.
+    if (isTileBlocked(targetCol, targetRow)) {
+        bool found = false;
+        int bestCol = targetCol;
+        int bestRow = targetRow;
+        float bestTargetDistSq = 1.0e9f;
+        float bestStartDistSq = 1.0e9f;
+        const int maxRadius = (ROOM_TILES_W > ROOM_TILES_H) ? ROOM_TILES_W : ROOM_TILES_H;
+
+        for (int radius = 1; radius <= maxRadius && !found; ++radius) {
+            for (int dy = -radius; dy <= radius; ++dy) {
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    if (std::abs(dx) != radius && std::abs(dy) != radius) continue;
+                    const int col = targetCol + dx;
+                    const int row = targetRow + dy;
+                    if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) continue;
+                    if (isTileBlocked(col, row)) continue;
+
+                    const float targetDx = static_cast<float>(col - targetCol);
+                    const float targetDy = static_cast<float>(row - targetRow);
+                    const float targetDistSq = targetDx * targetDx + targetDy * targetDy;
+                    const float startDx = static_cast<float>(col - startCol);
+                    const float startDy = static_cast<float>(row - startRow);
+                    const float startDistSq = startDx * startDx + startDy * startDy;
+
+                    if (targetDistSq < bestTargetDistSq ||
+                        (targetDistSq == bestTargetDistSq && startDistSq < bestStartDistSq)) {
+                        bestTargetDistSq = targetDistSq;
+                        bestStartDistSq = startDistSq;
+                        bestCol = col;
+                        bestRow = row;
+                        found = true;
+                    }
+                }
+            }
+        }
+
+        if (!found) return {};
+        targetCol = bestCol;
+        targetRow = bestRow;
+    }
+
+    std::vector<Node*> openList;
+    std::vector<Node*> closedList;
+    std::vector<Node*> allNodes; // 메모리 해제용
+
+    // 시작 노드 생성
+    Node* startNode = new Node(startCol, startRow);
+    startNode->g = 0;
+    startNode->h = (std::abs(startCol - targetCol) + std::abs(startRow - targetRow)) * 10;
+    startNode->f = startNode->g + startNode->h;
+
+    openList.push_back(startNode);
+    allNodes.push_back(startNode);
+
+    Node* finalNode = nullptr;
+
+    while (!openList.empty()) {
+        // F값이 가장 낮은 노드 찾기
+        auto it = std::min_element(openList.begin(), openList.end(), [](Node* a, Node* b) {
+            return a->f < b->f;
+            });
+
+        Node* current = *it;
+        if (current->x == targetCol && current->y == targetRow) {
+            finalNode = current;
+            break;
+        }
+
+        openList.erase(it);
+        closedList.push_back(current);
+
+        int dx[] = { 0, 0, 1, -1 };
+        int dy[] = { 1, -1, 0, 0 };
+
+        for (int i = 0; i < 4; i++) {
+            int nx = current->x + dx[i];
+            int ny = current->y + dy[i];
+
+            if (nx < 0 || nx >= ROOM_TILES_W || ny < 0 || ny >= ROOM_TILES_H) continue;
+            if (isTileBlocked(nx, ny)) continue; // 실제 충돌 기준 장애물 체크
+
+            // ClosedList 확인
+            if (std::any_of(closedList.begin(), closedList.end(), [nx, ny](Node* n) {
+                return n->x == nx && n->y == ny;
+                })) continue;
+
+            int penalty = 0;
+            // 주변 8칸 페널티 검사 (주변에 벽이 있으면 비용 증가)
+            for (int sy = -1; sy <= 1; sy++) {
+                for (int sx = -1; sx <= 1; sx++) {
+                    int tx = nx + sx; int ty = ny + sy;
+                    if (tx >= 0 && tx < ROOM_TILES_W && ty >= 0 && ty < ROOM_TILES_H) {
+                        if (isTileBlocked(tx, ty)) { penalty = 60; break; }
+                    }
+                }
+                if (penalty > 0) break;
+            }
+
+            int newG = current->g + 10 + penalty;
+
+            // OpenList 확인
+            auto openIt = std::find_if(openList.begin(), openList.end(), [nx, ny](Node* n) {
+                return n->x == nx && n->y == ny;
+                });
+
+            if (openIt == openList.end()) {
+                Node* newNode = new Node(nx, ny, current);
+                newNode->g = newG;
+                newNode->h = (std::abs(nx - targetCol) + std::abs(ny - targetRow)) * 10;
+                newNode->f = newNode->g + newNode->h;
+                openList.push_back(newNode);
+                allNodes.push_back(newNode);
+            }
+            else if (newG < (*openIt)->g) {
+                (*openIt)->g = newG;
+                (*openIt)->f = (*openIt)->g + (*openIt)->h;
+                (*openIt)->parent = current;
+            }
+        }
+    }
+
+    std::vector<Vector2D> path;
+    if (finalNode) {
+        Node* temp = finalNode;
+        while (temp) {
+            path.push_back(Vector2D(temp->x * TILE_PIXEL + TILE_PIXEL / 2.0f, temp->y * TILE_PIXEL + TILE_PIXEL / 2.0f));
+            temp = temp->parent;
+        }
+    }
+
+    // ★ 메모리 해제 순서 및 안전성 확보
+    for (Node* n : allNodes) {
+        if (n != nullptr) {
+            delete n;
+        }
+    }
+    allNodes.clear();
+
+    return path;
 }

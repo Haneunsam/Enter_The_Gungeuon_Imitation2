@@ -4,6 +4,7 @@
 #include "Bullet.h"
 #include "WeaponConfig.h"
 #include <vector>
+#include <SDL_ttf.h> 
 
 class Map;
 
@@ -41,6 +42,8 @@ public:
     SDL_Texture* GetTexture() const { return objTexture; }
 
     void SetMap(Map* map) { levelMap = map; }
+
+    void RenderUI(SDL_Renderer* ren, TTF_Font* font);
 
 private:
     Map* levelMap;

@@ -1,9 +1,12 @@
 ﻿#pragma once
 #include <SDL.h>
 #include <SDL_image.h>
+#include <SDL_ttf.h>
+#include <vector>
 #include "Player.h"
 #include "Enemy.h"
 #include "Map.h"
+
 
 class Game {
 public:
@@ -25,8 +28,9 @@ private:
     SDL_Renderer* renderer;
     Map* gameMap;
     Player* player;
-    Enemy* enemy;
+    std::vector<Enemy*> enemies;
     Uint32 lastTime;
+    TTF_Font* mainFont = nullptr;
 
     SDL_Texture* uiTexture;
 

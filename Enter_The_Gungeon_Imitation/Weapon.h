@@ -25,6 +25,8 @@ public:
 
     void Render(SDL_Renderer* ren) override;
 
+    void RenderUI(SDL_Renderer* ren, int screenX, int screenY);
+
 private:
     WeaponProfile profile;
     double angle;
