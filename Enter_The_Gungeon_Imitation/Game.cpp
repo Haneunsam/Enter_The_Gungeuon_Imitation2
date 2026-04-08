@@ -59,7 +59,9 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
         std::cout << "UI 이미지 로드 실패!" << std::endl;
     }
 
-    // 맵과 엔티티 생성은 이제 ResetGame()에서 처리합니다.
+    currentStage = 0;
+    isPortalActive = false;
+
     lastTime = SDL_GetTicks();
 }
 
@@ -104,6 +106,11 @@ void Game::ResetGame() {
         newEnemy->SetMap(gameMap);
         enemies.push_back(newEnemy);
     }
+
+    for (auto item : items) {
+        delete item;
+    }
+    items.clear();
 }
 
 void Game::handleEvents() {
@@ -197,6 +204,75 @@ void Game::update() {
             }
         }
 
+
+        // -------------------------------------------------------------
+        // ★ 포탈 열기 로직 (방 클리어 시)
+        // -------------------------------------------------------------
+        if (currentStage == 0 && enemies.empty() && !isPortalActive) {
+            isPortalActive = true;
+            // 맵 정중앙에 64x64 크기의 포탈 생성
+            portalRect = { ROOM_WIDTH / 2 - 32, ROOM_HEIGHT / 2 - 32, 64, 64 };
+            std::cout << "방 클리어! 다음 층으로 가는 포탈이 열렸습니다." << std::endl;
+        }
+
+        // 포탈 진입 판정
+        if (isPortalActive && player) {
+            SDL_Rect pRect = player->GetDestRect();
+            if (SDL_HasIntersection(&pRect, &portalRect)) {
+                EnterRewardRoom();
+            }
+        }
+
+        // -------------------------------------------------------------
+        // ★ 아이템 업데이트 및 삭제 로직
+        // -------------------------------------------------------------
+        // ★ 가장 가까운 아이템 하나만 테두리 빛나게 하기
+        if (player) {
+            Item* closestItem = nullptr;
+            float minInteractionDist = 60.0f; // E키를 누를 수 있는 사거리
+
+            for (auto item : items) {
+                item->SetFocus(false); // 일단 모든 아이템 테두리 끄기
+
+                float dist = (player->CalculateWorldCenter() - item->GetPosition()).Length();
+
+                if (dist < minInteractionDist) {
+                    // 사거리 안쪽이면서, 제일 가까운 아이템 찾기
+                    if (!closestItem || dist < (player->CalculateWorldCenter() - closestItem->GetPosition()).Length()) {
+                        closestItem = item;
+                    }
+                }
+            }
+
+            // 제일 가까운 아이템만 불 켜기
+            if (closestItem) {
+                closestItem->SetFocus(true);
+            }
+        }
+
+        // 아이템 자체 로직(E키 입력, 획득 처리 등) 업데이트
+        for (auto it = items.begin(); it != items.end(); ) {
+            (*it)->Update(deltaTime, player);
+            if ((*it)->IsCollected()) {
+                delete* it;
+                it = items.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+        
+        
+        for (auto it = items.begin(); it != items.end(); ) {
+            (*it)->Update(deltaTime, player);
+            if ((*it)->IsCollected()) {
+                delete* it;
+                it = items.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
         // 4. 적 사망 처리
         for (auto it = enemies.begin(); it != enemies.end(); ) {
             if ((*it)->IsDead()) {
@@ -232,9 +308,26 @@ void Game::render() {
         RenderTextCentered("ENTER THE GUNGEON CLONE", WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 - 50, { 255, 255, 255, 255 });
         RenderTextCentered("Press [ENTER] to Start", WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2 + 50, { 200, 200, 200, 255 });
     }
-    else if (currentState == GameState::PLAYING || currentState == GameState::GAMEOVER) {
-        // 게임 오버 상태여도 뒤에 맵이 보이면 예쁘므로 일단 맵을 그립니다.
+    if (currentState == GameState::PLAYING || currentState == GameState::GAMEOVER) {
         if (gameMap) gameMap->DrawMap();
+
+        // ★ 1. 포탈 그리기 (카메라 좌표 적용)
+        if (isPortalActive) {
+            SDL_Rect renderPortal = {
+                portalRect.x - Game::camera.x,
+                portalRect.y - Game::camera.y,
+                portalRect.w,
+                portalRect.h
+            };
+            SDL_SetRenderDrawColor(renderer, 150, 0, 255, 255); // 신비로운 보라색
+            SDL_RenderFillRect(renderer, &renderPortal);
+        }
+
+        // ★ 2. 바닥에 떨어진 아이템 그리기
+        for (auto item : items) {
+            item->Render(renderer);
+        }
+
         for (auto e : enemies) e->Render(renderer);
         if (player) player->Render(renderer);
 
@@ -261,7 +354,7 @@ void Game::render() {
             }
         }
         if (player && mainFont) player->RenderUI(renderer, mainFont);
-
+        
         // ★ 게임 오버일 경우 반투명한 빨간 막을 씌우고 글씨를 띄웁니다.
         if (currentState == GameState::GAMEOVER) {
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -299,6 +392,10 @@ void Game::clean() {
         delete e;
     }
     enemies.clear();
+    for (auto item : items) {
+        delete item;
+    }
+    items.clear();
 
     if (uiTexture) SDL_DestroyTexture(uiTexture);
     if (menuBackgroundTexture) SDL_DestroyTexture(menuBackgroundTexture); // 메모리 누수 방지
@@ -330,4 +427,25 @@ bool Game::CheckCollision(GameObject* a, GameObject* b) {
         recA.x + recA.w > recB.x &&
         recA.y < recB.y + recB.h &&
         recA.y + recA.h > recB.y);
+}
+
+void Game::EnterRewardRoom() {
+    currentStage = 1;
+    isPortalActive = false;
+
+    // 1. ★ 맵 배열을 보상방 데이터로 덮어씌웁니다!
+    if (gameMap) {
+        gameMap->LoadRewardRoom();
+    }
+
+    // 2. 플레이어를 뚫려있는 입구(아래쪽)로 순간이동
+    player->position.x = ROOM_WIDTH / 2.0f;
+    player->position.y = ROOM_HEIGHT - 100.0f;
+
+    // 3. 아이템 3개 스폰 (탄약, 온전한 하트, 반쪽 하트)
+    if (uiTexture) {
+        items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f - 100.0f, ROOM_HEIGHT / 2.0f, ItemType::AMMO));
+        items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f, ROOM_HEIGHT / 2.0f, ItemType::FULL_HEART));
+        items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f + 100.0f, ROOM_HEIGHT / 2.0f, ItemType::HALF_HEART));
+    }
 }

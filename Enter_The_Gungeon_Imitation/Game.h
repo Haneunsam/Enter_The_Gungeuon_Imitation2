@@ -7,6 +7,7 @@
 #include "Player.h"
 #include "Enemy.h"
 #include "Map.h"
+#include "Item.h"
 
 // ★ 1. 게임의 3가지 상태를 정의합니다.
 enum class GameState {
@@ -45,10 +46,21 @@ private:
     // ★ 2. 상태 제어용 변수
     GameState currentState;
     SDL_Texture* menuBackgroundTexture; // 메인화면 배경 이미지
-
+   
     // ★ 3. 헬퍼 함수
     void ResetGame(); // 게임 재시작 시 맵/플레이어/적 초기화
     void RenderTextCentered(const std::string& text, int x, int y, SDL_Color color); // 중앙 정렬 텍스트 렌더링
 
     bool CheckCollision(GameObject* a, GameObject* b);
+
+    // ==========================================
+    // ★ 추가된 보상방, 포탈, 아이템 시스템 변수들
+    // ==========================================
+    int currentStage; // 0 = 일반 전투방, 1 = 보상방
+    bool isPortalActive;
+    SDL_Rect portalRect;
+
+    std::vector<Item*> items; // 땅에 떨어진 아이템들
+
+    void EnterRewardRoom(); // 보상방으로 이동하는 함수
 };

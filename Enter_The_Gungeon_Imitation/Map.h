@@ -36,6 +36,8 @@ public:
     // ★ 핵심 추가: 이 선언이 없으면 Map.cpp에서 Map::FindPath를 구현할 때 오류가 납니다.
     std::vector<Vector2D> FindPath(Vector2D startPos, Vector2D targetPos);
 
+    void LoadRewardRoom();
+
 private:
     void GatherWallWorldRects(int col, int row, SDL_Rect rects[2], int& count) const;
 

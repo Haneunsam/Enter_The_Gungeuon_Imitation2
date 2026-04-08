@@ -37,13 +37,30 @@ public:
     // 체력 회복 아이템을 먹었을 때 쓸 함수 (최대치를 넘지 않도록 방어)
     void Heal(int amount) {
         hp += amount;
-        if (hp > maxHearts * 2) hp = maxHearts * 2;
+        int maxHp = maxHearts * 2;
+        if (hp > maxHp) hp = maxHp;
     }
+
+    void FillAmmoToMax() {
+        if (equippedGun) {
+            int maxRes = equippedGun->GetMaxReserve();
+            int currentRes = equippedGun->GetReserveAmmo();
+            int neededAmmo = maxRes - currentRes;
+
+            if (neededAmmo > 0) {
+                equippedGun->AddReserveAmmo(neededAmmo);
+            }
+        }
+    }
+
+
     SDL_Texture* GetTexture() const { return objTexture; }
 
     void SetMap(Map* map) { levelMap = map; }
 
     void RenderUI(SDL_Renderer* ren, TTF_Font* font);
+
+
 
 private:
     Map* levelMap;
