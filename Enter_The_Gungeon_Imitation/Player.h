@@ -19,7 +19,7 @@ public:
     std::vector<Bullet*>& GetBullets() { return bullets; }
     bool IsRolling() const { return isRolling; }
     void TakeDamage(int damage);
-    
+    bool IsDead() const { return hp <= 0; }
 
     double GetTotalDamage() const {
         return equippedGun ? equippedGun->GetDamage() : 0.0;
@@ -70,4 +70,5 @@ private:
 
     // 구르기 전용 애니메이션 (걷기/대기는 부모가 관리하므로 구르기만 남김!)
     std::vector<SDL_Rect> rollDownFrames, rollUpFrames, rollSideFrames, rollSideBackFrames;
+    Uint32 lastRollEndTime;
 };

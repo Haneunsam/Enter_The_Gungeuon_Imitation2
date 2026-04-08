@@ -12,7 +12,7 @@ public:
     Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y);
     ~Enemy();
 
-    void Update(float deltaTime, Vector2D playerPos);
+    void Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*>& enemies);
     void Render(SDL_Renderer* ren) override;
 
     bool IsDead() const { return isFullyDead && bullets.empty(); }

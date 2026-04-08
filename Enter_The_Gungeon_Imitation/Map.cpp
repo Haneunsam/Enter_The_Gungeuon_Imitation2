@@ -454,19 +454,20 @@ std::vector<Vector2D> Map::FindPath(Vector2D startPos, Vector2D targetPos) {
                 return n->x == nx && n->y == ny;
                 })) continue;
 
-            int penalty = 0;
-            // 주변 8칸 페널티 검사 (주변에 벽이 있으면 비용 증가)
-            for (int sy = -1; sy <= 1; sy++) {
-                for (int sx = -1; sx <= 1; sx++) {
-                    int tx = nx + sx; int ty = ny + sy;
-                    if (tx >= 0 && tx < ROOM_TILES_W && ty >= 0 && ty < ROOM_TILES_H) {
-                        if (isTileBlocked(tx, ty)) { penalty = 60; break; }
-                    }
-                }
-                if (penalty > 0) break;
-            }
+            //int penalty = 0;
+            //// 주변 8칸 페널티 검사 (주변에 벽이 있으면 비용 증가)
+            //for (int sy = -1; sy <= 1; sy++) {
+            //    for (int sx = -1; sx <= 1; sx++) {
+            //        int tx = nx + sx; int ty = ny + sy;
+            //        if (tx >= 0 && tx < ROOM_TILES_W && ty >= 0 && ty < ROOM_TILES_H) {
+            //            if (isTileBlocked(tx, ty)) { penalty = 60; break; }
+            //        }
+            //    }
+            //    if (penalty > 0) break;
+            //}
 
-            int newG = current->g + 10 + penalty;
+            //int newG = current->g + 10 + penalty;
+            int newG = current->g + 10;
 
             // OpenList 확인
             auto openIt = std::find_if(openList.begin(), openList.end(), [nx, ny](Node* n) {

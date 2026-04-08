@@ -7,7 +7,7 @@
 #include <iostream>
 #include <cmath>
 #include <algorithm>
-#include <cstdlib>
+#include <cstdlib> // rand() 사용
 
 Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     : GameObject(texturesheet, ren, x, y, 0, 152, 239), levelMap(nullptr)
@@ -36,13 +36,18 @@ Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     isRecovering = false;
     recoveryStartTime = 0;
     aimDir = { 1, 0 };
-    wallAvoidSign = 0;
-    wallAvoidLockUntil = 0;
-    strafeSign = 1;
-    strafeSwitchTime = 0;
     width = 14; height = 25;
 
-    // --- 애니메이션 데이터 (기존 데이터 유지) ---
+    // --- AI 상태 초기화 ---
+    currentState = AIState::IDLE;
+    stateTimer = SDL_GetTicks();
+    stateDuration = 1000 + rand() % 1000;
+    wanderDir = { 0, 0 };
+    strafeSign = 1;
+    strafeSwitchTime = 0;
+    pathIndex = 0;
+
+    // --- 애니메이션 데이터 ---
     int idleStartY = 15; int idleSideStartX = 5; int idleGap = 15;
     for (int i = 0; i < 2; ++i) idleSideFrames.push_back({ idleSideStartX + (i * idleGap), idleStartY, width, height });
     std::vector<std::vector<int>> walkSide = { {5, 52, 13, 24}, {20, 52, 19, 24}, {38, 52, 19, 24}, {56, 52, 16, 24}, {71, 52, 19, 24}, {89, 52, 20, 24} };
@@ -63,8 +68,6 @@ Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     for (int i = 0; i < 4; ++i) dieFrames.push_back({ dieFrame[i][0], dieFrame[i][1], dieFrame[i][2], dieFrame[i][3] });
 
     currentAnim = &idleSideFrames;
-    targetAnim = &idleSideFrames;
-    animDelay = 450;
     srcRect = (*currentAnim)[0];
 }
 
@@ -74,8 +77,10 @@ Enemy::~Enemy() {
     if (equippedGun) delete equippedGun;
 }
 
-void Enemy::Update(float deltaTime, Vector2D playerPos) {
-    // 총알 업데이트 및 메모리 관리
+void Enemy::Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*>& enemies) {
+    // -------------------------------------------------------------
+    // 총알 업데이트 (변경 없음)
+    // -------------------------------------------------------------
     for (auto it = bullets.begin(); it != bullets.end(); ) {
         (*it)->Update(deltaTime);
         Vector2D bPos = (*it)->GetPosition();
@@ -90,7 +95,6 @@ void Enemy::Update(float deltaTime, Vector2D playerPos) {
 
     if (isFullyDead) return;
 
-    // 최우선 순위: 낙사 또는 사망 애니메이션 처리
     if (isFalling || isDying) {
         UpdateDeathAnimation();
         GameObject::Update(deltaTime);
@@ -100,7 +104,6 @@ void Enemy::Update(float deltaTime, Vector2D playerPos) {
 
     Vector2D centerPos = GetWorldCenter();
 
-    // 피격 및 상태 체크
     if (isHit || isRecovering) {
         int col = (int)centerPos.x / TILE_PIXEL;
         int row = (int)centerPos.y / TILE_PIXEL;
@@ -127,7 +130,35 @@ void Enemy::Update(float deltaTime, Vector2D playerPos) {
         }
     }
     else {
+        // AI 실행 (목표 속도 및 방향 계산)
         ExecuteAI(deltaTime, playerPos, centerPos, (playerPos - centerPos).Length());
+
+        // ==============================================================
+        // ★ 적군 겹침 방지 (Soft Collision / Separation) 로직 ★
+        // ==============================================================
+        Vector2D pushForce = { 0, 0 };
+        float minRadius = 35.0f; // 유지해야 할 최소 거리 (히트박스 크기에 맞게 조절)
+
+        for (Enemy* other : enemies) {
+            // 자기 자신이거나, 죽어가는 적은 무시합니다.
+            if (other == this || other->isDying || other->isFalling || other->isFullyDead) continue;
+
+            Vector2D diff = centerPos - other->GetWorldCenter();
+            float dist = diff.Length();
+
+            // 다른 적이 내 반경(minRadius) 안에 들어왔다면?
+            if (dist > 0 && dist < minRadius) {
+                // 가까울수록 밀어내는 힘(pushStrength)이 강해집니다.
+                float pushStrength = (minRadius - dist) / minRadius;
+
+                // 밀어내는 벡터를 누적합니다. (180.0f는 밀어내는 힘의 세기)
+                pushForce += diff.Normalized() * pushStrength * 180.0f;
+            }
+        }
+
+        // AI가 결정한 이동 속도에 '밀어내는 힘'을 자연스럽게 섞어줍니다.
+        velocity.x += pushForce.x;
+        velocity.y += pushForce.y;
     }
 
     UpdateAnimation(animDelay);
@@ -136,268 +167,177 @@ void Enemy::Update(float deltaTime, Vector2D playerPos) {
 }
 
 void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, float distance) {
-    // 1. 시야 판정 (Map::HasLineOfSight에서 8번 벽 체크 로직 반영됨)
+    // ==============================================================
+    // [0] 기초 정보 세팅 및 어그로 판정
+    // ==============================================================
     bool hasLOS = levelMap ? levelMap->HasLineOfSight(centerPos, playerPos) : false;
-    const float aggroRange = ENEMY_ATTACK_RANGE * 0.75f;
-
-    // 2. 어그로 판정
-    // 처음에는 비전투 상태를 유지하고, 인식 범위 진입 시에만 추적을 시작합니다.
-    // (피격 시 어그로는 TakeDamage()에서 켜집니다.)
-    if (distance < aggroRange) isAgro = true;
-    if (!isAgro) {
-        targetAnim = &idleDownFrames;
-        animDelay = 450;
-        velocity = { 0, 0 }; isMoving = false;
-        return;
-    }
+    if (distance < ENEMY_ATTACK_RANGE) isAgro = true;
 
     Vector2D moveDir = { 0, 0 };
     aimDir = (playerPos - centerPos).Normalized();
-    const auto pickRandomCardinalDir = []() -> Vector2D {
-        const int r = std::rand() % 4;
-        switch (r) {
-        case 0: return Vector2D(0.0f, -1.0f); // 위
-        case 1: return Vector2D(0.0f, 1.0f);  // 아래
-        case 2: return Vector2D(-1.0f, 0.0f); // 왼쪽
-        default: return Vector2D(1.0f, 0.0f); // 오른쪽
-        }
-        };
-    const auto steerAroundWall = [&](Vector2D desiredDir) -> Vector2D {
-        if (!levelMap) return desiredDir;
-        if (desiredDir.Length() <= 0.01f) return desiredDir;
 
-        desiredDir = desiredDir.Normalized();
-        const Uint32 now = SDL_GetTicks();
-        constexpr float kHardProbeDistance = 36.0f;
-        constexpr float kSoftProbeDistance = 52.0f;
-        constexpr float kSideOffset = 24.0f;
-
-        Vector2D leftDir(-desiredDir.y, desiredDir.x);
-        Vector2D rightDir(desiredDir.y, -desiredDir.x);
-        Vector2D forwardProbe = centerPos + (desiredDir * kHardProbeDistance);
-        Vector2D leftProbe = centerPos + (leftDir * kHardProbeDistance);
-        Vector2D rightProbe = centerPos + (rightDir * kHardProbeDistance);
-
-        // 하드 충돌: 정면이 막힌 경우 우회 방향을 강하게 선택
-        if (!levelMap->IsWallAt(forwardProbe.x, forwardProbe.y)) {
-            // 소프트 주변 인식: 벽 근처를 미리 감지해 자연스럽게 비켜가기
-            Vector2D softLeftProbe = centerPos + (desiredDir * kSoftProbeDistance) + (leftDir * kSideOffset);
-            Vector2D softRightProbe = centerPos + (desiredDir * kSoftProbeDistance) + (rightDir * kSideOffset);
-            const bool softLeftNearWall = levelMap->IsWallAt(softLeftProbe.x, softLeftProbe.y);
-            const bool softRightNearWall = levelMap->IsWallAt(softRightProbe.x, softRightProbe.y);
-
-            if (softLeftNearWall && !softRightNearWall) {
-                const int preferSign = (wallAvoidLockUntil > now && wallAvoidSign != 0) ? wallAvoidSign : +1;
-                wallAvoidSign = preferSign;
-                wallAvoidLockUntil = now + 260;
-                const Vector2D sideDir = (preferSign < 0) ? leftDir : rightDir;
-                return (desiredDir * 0.45f + sideDir * 0.55f).Normalized();
-            }
-            if (softRightNearWall && !softLeftNearWall) {
-                const int preferSign = (wallAvoidLockUntil > now && wallAvoidSign != 0) ? wallAvoidSign : -1;
-                wallAvoidSign = preferSign;
-                wallAvoidLockUntil = now + 260;
-                const Vector2D sideDir = (preferSign < 0) ? leftDir : rightDir;
-                return (desiredDir * 0.45f + sideDir * 0.55f).Normalized();
-            }
-            if (wallAvoidLockUntil <= now) wallAvoidSign = 0;
-            return desiredDir;
-        }
-
-        // 정면 막힘 시 좌/우 즉시 회피
-        const bool leftBlocked = levelMap->IsWallAt(leftProbe.x, leftProbe.y);
-        const bool rightBlocked = levelMap->IsWallAt(rightProbe.x, rightProbe.y);
-
-        if (!leftBlocked && rightBlocked) {
-            wallAvoidSign = -1;
-            wallAvoidLockUntil = now + 420;
-            return leftDir;
-        }
-        if (leftBlocked && !rightBlocked) {
-            wallAvoidSign = +1;
-            wallAvoidLockUntil = now + 420;
-            return rightDir;
-        }
-        if (!leftBlocked && !rightBlocked) {
-            int preferSign = 0;
-            if (wallAvoidLockUntil > now && wallAvoidSign != 0) {
-                preferSign = wallAvoidSign;
+    // ==============================================================
+    // [1] AI 목표 방향(moveDir) 결정
+    // ==============================================================
+    if (!isAgro) {
+        if (SDL_GetTicks() > stateTimer + stateDuration) {
+            if (currentState == AIState::IDLE) {
+                currentState = AIState::WANDER;
+                stateDuration = 1000 + rand() % 1500;
+                float angle = (rand() % 360) * (M_PI / 180.0f);
+                wanderDir = Vector2D(cos(angle), sin(angle));
             }
             else {
-                // 둘 다 가능하면 플레이어에 더 가까워지는 쪽을 선택합니다.
-                const float leftDist = (playerPos - leftProbe).Length();
-                const float rightDist = (playerPos - rightProbe).Length();
-                preferSign = (leftDist <= rightDist) ? -1 : +1;
+                currentState = AIState::IDLE;
+                stateDuration = 1000 + rand() % 1500;
+                wanderDir = { 0, 0 };
             }
-            wallAvoidSign = preferSign;
-            wallAvoidLockUntil = now + 420;
-            return (preferSign < 0) ? leftDir : rightDir;
+            stateTimer = SDL_GetTicks();
         }
-        wallAvoidLockUntil = now + 180;
-        return desiredDir;
-        };
-
-    // ---------------------------------------------------------
-    // [상태 분기] 사격 가능 여부에 따른 행동 결정
-    // ---------------------------------------------------------
-    const float minShootDistance = ENEMY_IDEAL_MIN + 20.0f;
-    const bool canShootNow = hasLOS &&
-        (distance <= ENEMY_ATTACK_RANGE) &&
-        (distance >= minShootDistance);
-
-    if (canShootNow) {
-        // [A] 지금 사격 가능한 상태: 거리 유지 + 사격
-        if (!currentPath.empty()) {
-            currentPath.clear();
-            pathIndex = 0;
-        }
-
-        if (SDL_GetTicks() > lastFireTime + fireRate) {
-            if (!isAiming) {
-                isAiming = true;
-                aimStartTime = SDL_GetTicks();
-            }
-        }
-
-        // 직선 추적 + 사격 거리 유지
-        if (distance > ENEMY_IDEAL_MAX) {
-            // 너무 멀면 플레이어 쪽으로 접근
-            moveDir = steerAroundWall(aimDir);
-        }
-        else if (distance < ENEMY_IDEAL_MIN) {
-            // 너무 가까우면 뒤로 물러남
-            moveDir = steerAroundWall(aimDir * -1.0f);
-        }
-        else {
-            // 사격 가능 거리에서는 한 방향을 고정해 직선 이동합니다.
-            // 방향 변경은 "다음 사격(현재 사격 완료 후)" 때만 수행합니다.
-            if (!isAiming && wanderDir.Length() <= 0.01f) {
-                wanderDir = pickRandomCardinalDir();
-            }
-
-            // 고정 직선 이동 중에도 이상거리에서 너무 벗어나지 않도록 반경 보정
-            const float idealCenter = (ENEMY_IDEAL_MIN + ENEMY_IDEAL_MAX) * 0.5f;
-            const float radial = (distance - idealCenter) / (ENEMY_IDEAL_MAX - ENEMY_IDEAL_MIN);
-            Vector2D desired = (wanderDir + (aimDir * (-radial * 0.6f))).Normalized();
-            moveDir = steerAroundWall(desired);
-        }
+        moveDir = wanderDir;
     }
     else {
-        // [B] 사격이 불가능한 상태: 사격 가능한 위치로 재배치
-        isAiming = false;
+        if (hasLOS) {
+            currentPath.clear();
+            pathIndex = 0;
 
-        static uint32_t lastPathUpdate = 0;
-        if (SDL_GetTicks() > lastPathUpdate + 500) {
-            Vector2D chaseTarget = playerPos;
-            if (levelMap) {
-                const int playerCol = static_cast<int>(playerPos.x) / TILE_PIXEL;
-                const int playerRow = static_cast<int>(playerPos.y) / TILE_PIXEL;
-                const int maxRadius = static_cast<int>(ENEMY_ATTACK_RANGE / TILE_PIXEL) + 2;
-                const float idealDist = (ENEMY_IDEAL_MIN + ENEMY_IDEAL_MAX) * 0.5f;
+            if (distance <= ENEMY_ATTACK_RANGE && SDL_GetTicks() > lastFireTime + fireRate) {
+                if (!isAiming) { isAiming = true; aimStartTime = SDL_GetTicks(); }
+            }
 
-                bool found = false;
-                float bestScore = 1.0e9f;
-                Vector2D bestSpot = playerPos;
-
-                // 플레이어 주변에서 "사격 가능한 위치(시야 확보 + 사거리)"를 찾아 우선 목표로 삼습니다.
-                for (int radius = 1; radius <= maxRadius && !found; ++radius) {
-                    for (int dy = -radius; dy <= radius; ++dy) {
-                        for (int dx = -radius; dx <= radius; ++dx) {
-                            if (std::abs(dx) != radius && std::abs(dy) != radius) continue;
-
-                            const int col = playerCol + dx;
-                            const int row = playerRow + dy;
-                            if (col < 0 || col >= ROOM_TILES_W || row < 0 || row >= ROOM_TILES_H) continue;
-
-                            const Vector2D candidate(
-                                col * TILE_PIXEL + TILE_PIXEL * 0.5f,
-                                row * TILE_PIXEL + TILE_PIXEL * 0.5f
-                            );
-
-                            if (levelMap->IsWallAt(candidate.x, candidate.y)) continue;
-                            if (!levelMap->HasLineOfSight(candidate, playerPos)) continue;
-
-                            const float distToPlayer = (playerPos - candidate).Length();
-                            if (distToPlayer > ENEMY_ATTACK_RANGE || distToPlayer < minShootDistance) continue;
-
-                            const float distToEnemy = (candidate - centerPos).Length();
-                            const float score = distToEnemy + std::abs(distToPlayer - idealDist) * 0.5f;
-
-                            if (score < bestScore) {
-                                bestScore = score;
-                                bestSpot = candidate;
-                                found = true;
-                            }
-                        }
-                    }
+            if (distance > ENEMY_IDEAL_MAX) {
+                moveDir = aimDir;
+            }
+            else if (distance < ENEMY_IDEAL_MIN) {
+                moveDir = aimDir * -1.0f;
+            }
+            else {
+                if (SDL_GetTicks() > strafeSwitchTime) {
+                    strafeSign *= -1;
+                    strafeSwitchTime = SDL_GetTicks() + 800 + rand() % 800;
                 }
+                Vector2D strafeDir = Vector2D(aimDir.y, -aimDir.x) * (float)strafeSign;
 
-                if (found) chaseTarget = bestSpot;
-            }
-
-            // 경로를 찾지 못했을 경우를 대비해 임시 변수를 사용합니다.
-            std::vector<Vector2D> newPath = levelMap ? levelMap->FindPath(centerPos, chaseTarget) : std::vector<Vector2D>();
-
-            if (!newPath.empty()) {
-                currentPath = newPath;
-                std::reverse(currentPath.begin(), currentPath.end());
-                pathIndex = 0;
-            }
-            lastPathUpdate = SDL_GetTicks();
-        }
-
-        // ★ 이 부분이 핵심입니다. _My_data nullptr 오류를 막는 최종 수문장입니다.
-        if (!currentPath.empty() && pathIndex >= 0 && pathIndex < (int)currentPath.size()) {
-            Vector2D targetNode = currentPath[pathIndex];
-            Vector2D toNode = targetNode - centerPos;
-
-            if (toNode.Length() < 24.0f) {
-                pathIndex++;
-                // 인덱스가 증가한 후 범위를 벗어나는지 즉시 확인
-                if (pathIndex < (int)currentPath.size()) {
-                    targetNode = currentPath[pathIndex];
-                    toNode = targetNode - centerPos;
+                Vector2D checkStrafe = centerPos + (strafeDir * 40.0f);
+                if (levelMap && levelMap->IsWallAt(checkStrafe.x, checkStrafe.y)) {
+                    moveDir = { 0, 0 };
+                }
+                else {
+                    moveDir = strafeDir;
                 }
             }
-            moveDir = steerAroundWall(toNode.Normalized());
         }
         else {
-            // 경로가 없어도 추적을 끊지 않기 위해 플레이어 쪽으로 전진합니다.
-            moveDir = steerAroundWall((playerPos - centerPos).Normalized());
+            isAiming = false;
+
+            if (SDL_GetTicks() > stateTimer + 500) {
+                std::vector<Vector2D> newPath = levelMap->FindPath(centerPos, playerPos);
+                if (!newPath.empty()) {
+                    currentPath = newPath;
+                    std::reverse(currentPath.begin(), currentPath.end());
+                    pathIndex = 0;
+
+                    // ★ 핵심 추가: 이미 내가 있는 타일의 중심점(currentPath[0])이라면 
+                    // 뒤돌아가는 바보짓을 하지 않고 바로 다음 타일(1)을 향해 출발합니다.
+                    if (currentPath.size() > 1 && (currentPath[0] - centerPos).Length() < 35.0f) {
+                        pathIndex = 1;
+                    }
+                }
+                stateTimer = SDL_GetTicks();
+            }
+
+            if (!currentPath.empty() && pathIndex < (int)currentPath.size()) {
+                Vector2D targetNode = currentPath[pathIndex];
+                Vector2D toNode = targetNode - centerPos;
+
+                // ★ 해결 1: 노드 도달 판정을 24.0f -> 35.0f로 넓힘
+                // 코너를 돌다가 약간 멀리서 노드를 지나쳐도 정상적으로 다음 경로로 넘어갑니다.
+                if (toNode.Length() < 35.0f) {
+                    pathIndex++;
+                    if (pathIndex < (int)currentPath.size()) {
+                        targetNode = currentPath[pathIndex];
+                        toNode = targetNode - centerPos;
+                    }
+                }
+                moveDir = toNode.Normalized();
+            }
         }
     }
 
-    // ---------------------------------------------------------
-    // [물리 처리] 조준 멈춤 및 가속도 이동
-    // ---------------------------------------------------------
-    if (isAiming && canShootNow) {
+    // ==============================================================
+    // ★ [2] 글로벌 슬라이딩 센서 (모서리 진동 완벽 차단) ★
+    // ==============================================================
+    if (moveDir.Length() > 0.1f) {
+        // ★ 해결 2: 센서를 32px로 조절. 히트박스와 딱 맞게 설정하여 허공을 벽으로 착각하지 않게 함
+        float probeDist = 32.0f;
+        Vector2D checkPos = centerPos + (moveDir * probeDist);
+
+        if (levelMap && levelMap->IsWallAt(checkPos.x, checkPos.y)) {
+
+            if (SDL_GetTicks() > wallAvoidLockUntil) {
+                Vector2D avoidRight(moveDir.y, -moveDir.x);
+                Vector2D avoidLeft(-moveDir.y, moveDir.x);
+
+                // 좌우 센서는 20px로 짧게 뻗어 코너에서 양쪽 다 막혔다고 오판하는 것을 방지
+                Vector2D posRight = centerPos + (moveDir + avoidRight).Normalized() * 20.0f;
+                Vector2D posLeft = centerPos + (moveDir + avoidLeft).Normalized() * 20.0f;
+
+                bool rightClear = !levelMap->IsWallAt(posRight.x, posRight.y);
+                bool leftClear = !levelMap->IsWallAt(posLeft.x, posLeft.y);
+
+                if (leftClear && !rightClear) {
+                    wallAvoidSign = -1;
+                }
+                else if (rightClear && !leftClear) {
+                    wallAvoidSign = 1;
+                }
+                else {
+                    // ★ 해결 3: 양쪽 다 막힌 모서리여도 절대 뒤로 후진(-0.5f)하지 않음!
+                    // 가야 할 최종 목표(노드 또는 플레이어)와 일치율이 높은 쪽으로 억지로 비집고 나갑니다.
+                    Vector2D targetDir = (!currentPath.empty() && pathIndex < currentPath.size())
+                        ? (currentPath[pathIndex] - centerPos).Normalized()
+                        : aimDir;
+                    float dotRight = (avoidRight.x * targetDir.x) + (avoidRight.y * targetDir.y);
+                    wallAvoidSign = (dotRight > 0) ? 1 : -1;
+                }
+
+                wallAvoidLockUntil = SDL_GetTicks() + 200; // 0.2초 유지하여 진동 억제
+            }
+
+            Vector2D avoidance = (wallAvoidSign == 1) ? Vector2D(moveDir.y, -moveDir.x) : Vector2D(-moveDir.y, moveDir.x);
+            // 벽에 비비며 부드럽게 전진하도록 avoidance 비율을 1.5f로 강하게 줍니다.
+            moveDir = (moveDir + avoidance * 1.5f).Normalized();
+        }
+    }
+
+    // ==============================================================
+    // [3] 물리 적용, 사격 실행 및 애니메이션 세팅
+    // ==============================================================
+    if (isAiming && hasLOS && isAgro) {
         velocity = { 0, 0 };
         isMoving = false;
+
         if (SDL_GetTicks() > aimStartTime + 500) {
             if (equippedGun) {
                 bullets.push_back(new Bullet(pRenderer, centerPos.x, centerPos.y, aimDir, equippedGun->GetProfile()));
                 lastFireTime = SDL_GetTicks();
             }
             isAiming = false;
-            // "다음 사격"을 위한 새 직선 이동 방향은 발사 직후에만 갱신합니다.
-            wanderDir = pickRandomCardinalDir();
         }
     }
     else {
-        if (!canShootNow) isAiming = false;
         isMoving = (moveDir.Length() > 0.1f);
-        Vector2D targetVelocity = moveDir * speed;
-        // 부드러운 이동 (lerp 0.8/0.2)
+        float currentSpeed = isAgro ? speed : speed * 0.5f;
+        Vector2D targetVelocity = moveDir * currentSpeed;
+
         velocity.x = velocity.x * 0.8f + targetVelocity.x * 0.2f;
         velocity.y = velocity.y * 0.8f + targetVelocity.y * 0.2f;
     }
 
-    // ---------------------------------------------------------
-    // [비주얼 처리] 방향 및 애니메이션 결정
-    // ---------------------------------------------------------
-    Vector2D faceDir = isMoving ? moveDir : aimDir;
-    double angle = atan2(faceDir.y, faceDir.x) * (180.0 / M_PI);
+    Vector2D faceDir = (!isAgro && isMoving) ? moveDir : aimDir;
+    if (faceDir.Length() == 0) faceDir = { 0, 1 };
 
+    double angle = atan2(faceDir.y, faceDir.x) * (180.0 / M_PI);
     if (angle >= -45.0 && angle < 45.0) { currentFacing = Facing::SIDE; flip = SDL_FLIP_HORIZONTAL; }
     else if (angle >= 45.0 && angle < 135.0) { currentFacing = Facing::DOWN; flip = SDL_FLIP_NONE; }
     else if (angle >= 135.0 || angle < -135.0) { currentFacing = Facing::SIDE; flip = SDL_FLIP_NONE; }
@@ -408,15 +348,17 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
     case Facing::UP:   targetAnim = isMoving ? &walkUpFrames : &idleUpFrames; break;
     case Facing::SIDE: targetAnim = isMoving ? &walkSideFrames : &idleSideFrames; break;
     }
-    animDelay = isMoving ? 130 : 450;
-}
 
+    animDelay = isMoving ? (isAgro ? 130 : 200) : 450;
+}
+// -------------------------------------------------------------
+// 애니메이션 및 렌더링 등 기타 메서드는 변경 없음
+// -------------------------------------------------------------
 void Enemy::UpdateDeathAnimation() {
     velocity = { 0, 0 };
-    targetAnim = &dieFrames; // ★ 죽는 애니메이션 강제 지정
+    targetAnim = &dieFrames;
     animDelay = 150;
 
-    // 애니메이션 갱신
     if (currentAnim != targetAnim) {
         currentAnim = targetAnim;
         currentFrame = 0;
@@ -433,7 +375,6 @@ void Enemy::UpdateDeathAnimation() {
         frameTimer = SDL_GetTicks();
     }
 
-    // 낙사 스케일링
     if (isFalling) {
         if (deathScale > 0.0f) {
             deathScale -= 0.02f;
@@ -442,7 +383,6 @@ void Enemy::UpdateDeathAnimation() {
         if (deathScale <= 0.0f) isFullyDead = true;
     }
     else {
-        // 일반 사망은 애니메이션 종료 후 2초 뒤 삭제
         if (deathStartTime != 0 && SDL_GetTicks() > deathStartTime + 2000) {
             isFullyDead = true;
         }
@@ -450,8 +390,6 @@ void Enemy::UpdateDeathAnimation() {
 }
 
 void Enemy::UpdateAnimation(int delay) {
-    if (!targetAnim) return;
-    if (!currentAnim) currentAnim = targetAnim;
     if (currentAnim != targetAnim) { currentAnim = targetAnim; currentFrame = 0; }
     if (currentAnim->size() > 0 && SDL_GetTicks() > frameTimer + delay) {
         currentFrame = (currentFrame + 1) % currentAnim->size();
@@ -519,7 +457,7 @@ void Enemy::TakeDamage(double damage, Vector2D bulletDir) {
     }
     else {
         isDying = true;
-        isHit = false; // ★ 사망 시 피격 상태 강제 해제
+        isHit = false;
         currentAnim = &dieFrames;
         currentFrame = 0;
         frameTimer = SDL_GetTicks();
