@@ -68,4 +68,7 @@ private:
     // ★ 2. 보스 관련 변수 및 함수 추가
     Boss* boss = nullptr;
     void EnterBossRoom();
+
+    //충돌 및 상호작용 로직을 전담할 외부 함수
+    void HandleCollisions(float deltaTime);
 };

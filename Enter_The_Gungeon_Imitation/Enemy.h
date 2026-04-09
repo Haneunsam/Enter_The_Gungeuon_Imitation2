@@ -18,6 +18,7 @@ public:
     bool IsDead() const { return isFullyDead && bullets.empty(); }
     bool IsAlive() const { return hp > 0; }
     void TakeDamage(double damage, Vector2D bulletDir);
+    Vector2D GetWorldCenter() const override;
 
     std::vector<Bullet*>& GetBullets() { return bullets; }
     void SetMap(Map* map) { levelMap = map; }
@@ -26,7 +27,6 @@ private:
     // -------------------------------------------------------------
     // [1. 헬퍼 함수 - 로직 분리]
     // -------------------------------------------------------------
-    Vector2D GetWorldCenter() const;
     void ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, float distance);
     void UpdateDeathAnimation();
     void UpdateAnimation(int delay);

@@ -27,7 +27,7 @@ public:
     int GetMaxHP() const { return maxHp; }
     std::vector<Bullet*>& GetBullets() { return bullets; }
     void SetMap(Map* m) { levelMap = m; }
-    Vector2D GetWorldCenter() const;
+    Vector2D GetWorldCenter() const override;
 
 private:
     int hp;

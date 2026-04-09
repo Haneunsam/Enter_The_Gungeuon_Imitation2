@@ -103,3 +103,50 @@ Enter The Gungeon Imitation - 코드 기능 정리
   Player/Enemy 발사 -> Bullet 업데이트 -> Game 충돌 판정 -> 데미지/사망 처리
 - AI 흐름:
   Enemy LOS 체크 -> 직선 추적 또는 A* 우회 -> 사격 타이밍 처리
+
+[중간 순위 개선 체크리스트]
+- [ ] 총알 업데이트 루프 공통화
+  - 대상: Player.cpp / Enemy.cpp / Boss.cpp
+  - 내용: Bullet::Update + IsBulletBlocked + IsDead + erase 로직을 공통 함수로 통합
+  - 기대효과: 중복 제거, 보스/적/플레이어 탄 로직 동기화
+
+- [ ] 월드 중심점/방 경계 클램프 공통화
+  - 대상: Player.cpp / Enemy.cpp / Boss.cpp / GameObject.*
+  - 내용: GetWorldCenter(), ClampToRoom()를 공통 유틸로 이동
+  - 기대효과: 좌표 계산/경계 처리 드리프트 방지
+
+- [ ] 렌더 좌표 규칙 단일화
+  - 대상: GameObject.cpp / Enemy.cpp / Boss.cpp
+  - 내용: destRect의 의미(월드/스크린)를 하나로 통일
+  - 기대효과: 카메라 오프셋 버그/충돌 좌표 혼선 감소
+
+- [ ] Map 충돌 검사 최적화(브로드 페이즈)
+  - 대상: Map.cpp (ResolveEntityWallCollisions)
+  - 내용: 전체 타일 스캔 대신 엔티티 주변 타일만 검사
+  - 기대효과: 적/보스 수 증가 시 프레임 유지력 개선
+
+- [ ] A* 경로 탐색 자료구조 개선
+  - 대상: Map.cpp (FindPath)
+  - 내용: open/closed 선형 탐색 -> 우선순위 큐 + 방문 테이블
+  - 기대효과: 경로 재탐색 빈도 증가 시 CPU 부하 감소
+
+[낮은 순위 개선 체크리스트]
+- [ ] 프레임 제한 방식 정리
+  - 대상: Enter_The_Gungeon_Imitation.cpp / Game.cpp
+  - 내용: VSync와 수동 FPS 제한 중 하나로 통일
+  - 기대효과: 프레임 타이밍 단순화
+
+- [ ] Player::TakeDamage 파라미터 의미 정리
+  - 대상: Player.cpp
+  - 내용: damage 인자 실제 반영 여부 확정 (고정 1이면 API 단순화)
+  - 기대효과: 데미지 시스템 의도 명확화
+
+- [ ] 텍스트 렌더 캐싱 도입
+  - 대상: Player.cpp / Game.cpp (문자열 렌더 함수들)
+  - 내용: 매 프레임 텍스처 재생성 대신 값 변화 시에만 재생성
+  - 기대효과: UI 렌더 성능 및 메모리 churn 감소
+
+- [ ] TextureManager 로드 실패 로깅 강화
+  - 대상: TextureManager.cpp
+  - 내용: 실패 시 파일명 + IMG_GetError 출력
+  - 기대효과: 리소스 경로 문제 디버깅 시간 단축

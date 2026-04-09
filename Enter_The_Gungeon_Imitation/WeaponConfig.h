@@ -40,6 +40,11 @@ struct WeaponProfile {
     int bulletH;
     float bulletSpeed;
     int bulletLifeMs;
+
+    bool canPierce;        // 관통 여부
+    bool isExplosive;      // 폭발 여부
+    float explosionRadius; // 폭발 범위
+
 };
 
 inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
@@ -57,7 +62,8 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
 
         "weapon.png", 98, 120, 183,
         { 3, 10, 5, 5 }, 10, 10,
-        600.0f, 2000
+       600.0f, 2000,
+        false, false, 0.0f // ★ 기본 무기: 특수능력 없음
     };
 
     static const WeaponProfile rifle = {
@@ -74,7 +80,8 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
 
             "weapon.png", 98, 120, 183,
             { 1, 29, 16, 6 }, 16, 6,
-            880.0f, 2500
+            880.0f, 2500,
+            true, false, 0.0f  // ★ 라이플: 관통 ON
     };
 
     static const WeaponProfile plasma = {
@@ -89,7 +96,8 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
 
             "weapon.png", 98, 120, 183,
             { 2, 64, 23, 23 }, 45, 45,
-            160.0f, 7000
+            160.0f, 7000,
+            false, true, 120.0f // ★ 플라즈마: 폭발 ON (반경 120px)
     };
 
     static const WeaponProfile bullet_Kins_Gun = {
@@ -105,7 +113,8 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
 
             "weapon.png", 98, 120, 183,
             { 2, 111, 6, 6 }, 10, 10,
-            600.0f, 2000
+            600.0f, 2000,
+            false, false, 0.0f // ★ 적 무기: 특수능력 없음
     };
     
 

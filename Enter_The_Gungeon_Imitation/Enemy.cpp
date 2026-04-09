@@ -13,7 +13,7 @@ Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     : GameObject(texturesheet, ren, x, y, 0, 152, 239), levelMap(nullptr)
 {
     speed = ENEMY_SPEED;
-    hp = 100;
+    hp = 1;
     equippedGun = new Weapon(GetWeaponProfile(WeaponId::Bullet_Kins_Gun), ren);
     pRenderer = ren;
     lastFireTime = 0;
@@ -184,8 +184,8 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
             if (currentState == AIState::IDLE) {
                 currentState = AIState::WANDER;
                 stateDuration = 1000 + rand() % 1500;
-                float angle = (rand() % 360) * (M_PI / 180.0f);
-                wanderDir = Vector2D(cos(angle), sin(angle));
+                float angle = static_cast<float>((rand() % 360) * (M_PI / 180.0));
+                wanderDir = Vector2D(static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)));
             }
             else {
                 currentState = AIState::IDLE;
@@ -409,8 +409,9 @@ void Enemy::FinalizePosition(float deltaTime, bool canPassPit) {
         if (levelMap) levelMap->ResolveEntityWallCollisions(position.x, position.y, width * GLOBAL_SCALE, height * GLOBAL_SCALE, canPassPit);
     }
 
-    destRect.x = (int)(position.x - Game::camera.x);
-    destRect.y = (int)(position.y - Game::camera.y);
+    // 좌표계 통일: destRect는 월드 좌표로 유지
+    destRect.x = (int)(position.x);
+    destRect.y = (int)(position.y);
     destRect.w = (int)(width * GLOBAL_SCALE);
     destRect.h = (int)(height * GLOBAL_SCALE);
 
@@ -442,6 +443,10 @@ void Enemy::Render(SDL_Renderer* ren) {
         rotation = (1.0 - deathScale) * 360.0;
         SDL_SetTextureAlphaMod(this->objTexture, (Uint8)(255 * deathScale));
     }
+
+    // 렌더링 시점에만 카메라 오프셋 반영
+    renderRect.x -= Game::camera.x;
+    renderRect.y -= Game::camera.y;
 
     SDL_RenderCopyEx(ren, this->objTexture, &srcRect, &renderRect, rotation, nullptr, flip);
     if (!isDying && !isFalling && equippedGun) equippedGun->Render(ren);

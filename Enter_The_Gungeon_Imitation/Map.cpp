@@ -31,12 +31,18 @@ Map::Map(SDL_Renderer* ren) : renderer(ren), tileTexture(nullptr) {
         tileTexture = SDL_CreateTextureFromSurface(renderer, tempSurface);
         SDL_FreeSurface(tempSurface);
     }
-    else {
-        std::cout << "타일 이미지 로드 실패!" << std::endl;
-    }
+
+    // 초기 시작방 로드
     for (int row = 0; row < ROOM_TILES_H; row++) {
         for (int col = 0; col < ROOM_TILES_W; col++) {
             mapArray[row][col] = startRoomPreset[row][col];
+
+            // 60% 확률 타일 안 파편 생성 로직
+            int decoInfo = 0;
+            for (int i = 0; i < 4; i++) {
+                if (rand() % 100 < 60) decoInfo |= (1 << i);
+            }
+            decorationMap[row][col] = decoInfo;
         }
     }
 }
@@ -44,6 +50,21 @@ Map::Map(SDL_Renderer* ren) : renderer(ren), tileTexture(nullptr) {
 Map::~Map() {
     if (tileTexture) SDL_DestroyTexture(tileTexture);
 }
+
+// --- [방 로드 시 파편 데이터를 초기화하는 헬퍼 함수] ---
+void Map::InitializeDecorations() {
+    for (int row = 0; row < ROOM_TILES_H; row++) {
+        for (int col = 0; col < ROOM_TILES_W; col++) {
+            int decoInfo = 0;
+            for (int i = 0; i < 4; i++) {
+                if (rand() % 100 < 60) decoInfo |= (1 << i);
+            }
+            decorationMap[row][col] = decoInfo;
+        }
+    }
+}
+
+
 
 bool Map::HasLineOfSight(Vector2D start, Vector2D end) const {
     float dx = end.x - start.x;
@@ -257,71 +278,97 @@ void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, f
 void Map::DrawMap() {
     if (!tileTexture) return;
 
+    // --- [설정 값] ---
+    constexpr Uint8 kShadowAlpha = 110;
+    const int sOffset = (int)(6 * GLOBAL_SCALE); // 입체감 오프셋 (오른쪽 위 방향)
+
+    // --- [PASS 1] 모든 바닥 및 파편 그리기 ---
     for (int row = 0; row < ROOM_TILES_H; row++) {
         for (int col = 0; col < ROOM_TILES_W; col++) {
-            int type = mapArray[row][col];
-
-            // 1. 기본 바닥 그리기
             destRect = { (col * TILE_PIXEL) - Game::camera.x, (row * TILE_PIXEL) - Game::camera.y, TILE_PIXEL, TILE_PIXEL };
+
+            // 바닥 타일
             srcRect = { 5, 151, 38, 29 };
             SDL_RenderCopy(renderer, tileTexture, &srcRect, &destRect);
 
+            // 파편 장식 (60% 확률 비트 정보 활용)
+            int decoInfo = decorationMap[row][col];
+            if (mapArray[row][col] != 7 && decoInfo > 0) {
+                int srcStep = 16;
+                int drawSize = (int)(srcStep * 3);
+                int offsets[4][2] = { {0, 0}, {48, 0}, {0, 48}, {48, 48} };
+                for (int i = 0; i < 4; i++) {
+                    if (decoInfo & (1 << i)) {
+                        SDL_Rect decoSrc = { (i % 2) * srcStep, 336 + (i / 2) * srcStep, srcStep, srcStep };
+                        SDL_Rect decoDest = {
+                            destRect.x + offsets[i][0] + ((col + i) % 4),
+                            destRect.y + offsets[i][1] + ((row + i) % 4),
+                            drawSize, drawSize
+                        };
+                        SDL_RenderCopy(renderer, tileTexture, &decoSrc, &decoDest);
+                    }
+                }
+            }
+        }
+    }
+
+    // --- [PASS 2] 통합 그림자 그리기 (사각형 방식) ---
+    // 겹치는 부분의 색이 진해지지 않도록 그림자만 먼저 싹 깔아줍니다.
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, kShadowAlpha);
+
+    for (int row = 0; row < ROOM_TILES_H; row++) {
+        for (int col = 0; col < ROOM_TILES_W; col++) {
+            int type = mapArray[row][col];
+            // 상단 벽(1), 모서리(5,6), 중앙기둥(8)만 입체감 적용
+            if (type == 1 || type == 5 || type == 6 || type == 8) {
+                SDL_Rect shadowRect = {
+                    (col * TILE_PIXEL) - Game::camera.x + sOffset,
+                    (row * TILE_PIXEL) - Game::camera.y - sOffset,
+                    TILE_PIXEL, TILE_PIXEL
+                };
+                SDL_RenderFillRect(renderer, &shadowRect);
+            }
+        }
+    }
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255); // 그리기 색상 복구
+
+    // --- [PASS 3] 모든 벽 본체 및 구덩이 그리기 ---
+    // 아래쪽 벽이 위쪽 벽을 덮도록 Y축 역순으로 그리면 겹침이 더 자연스럽습니다.
+    for (int row = ROOM_TILES_H - 1; row >= 0; row--) {
+        for (int col = 0; col < ROOM_TILES_W; col++) {
+            int type = mapArray[row][col];
             if (type == 0) continue;
 
-            // 2. 변수 초기화
+            destRect = { (col * TILE_PIXEL) - Game::camera.x, (row * TILE_PIXEL) - Game::camera.y, TILE_PIXEL, TILE_PIXEL };
+
+            if (type == 7) { // 구덩이
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                SDL_RenderFillRect(renderer, &destRect);
+                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+                continue;
+            }
+
             double rotationAngle = 0.0;
             SDL_RendererFlip flip = SDL_FLIP_NONE;
             SDL_Rect currentDest = destRect;
 
-            if (type == 1 || type == 8) { // 위벽
+            if (type == 1 || type == 8) {
                 srcRect = { 5, 38, 35, 41 };
             }
-            else if (type == 2) { // 아래벽
+            else if (type == 2) {
                 srcRect = { 178, 240, 8, 36 };
                 rotationAngle = 90.0;
                 currentDest.w = kSideWallThickness;
                 currentDest.h = TILE_PIXEL;
                 int offset = (TILE_PIXEL / 2) - (currentDest.w / 2);
-                currentDest.x += offset;
-                currentDest.y += offset + kBottomWallYOffset;
+                currentDest.x += offset; currentDest.y += offset + kBottomWallYOffset;
             }
-            else if (type == 3) { // 오른쪽벽
-                srcRect = { 178, 240, 8, 36 };
-                currentDest.w = kSideWallThickness;
-                currentDest.x += (TILE_PIXEL - currentDest.w);
-            }
-            else if (type == 4) { // 왼쪽벽
-                srcRect = { 178, 240, 8, 36 };
-                flip = SDL_FLIP_HORIZONTAL;
-                currentDest.w = kSideWallThickness;
-            }
-            else if (type == 5) { // 위 모서리
-                srcRect = { 52, 4, 30, 30 };
-                if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL;
-            }
-            else if (type == 6) { // 아래 모서리
-                srcRect = { 161, 32, 30, 30 };
-                if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL;
-            }
-            else if (type == 7) {
-                // ★ 구덩이: 스프라이트 대신 검은색 사각형으로 그리기
-                /* 기존 스프라이트 로직 주석 처리
-                srcRect = { 100, 100, 32, 32 };
-                SDL_RenderCopyEx(renderer, tileTexture, &srcRect, &currentDest, rotationAngle, nullptr, flip);
-                */
+            else if (type == 3) { srcRect = { 178, 240, 8, 36 }; currentDest.w = kSideWallThickness; currentDest.x += (TILE_PIXEL - currentDest.w); }
+            else if (type == 4) { srcRect = { 178, 240, 8, 36 }; flip = SDL_FLIP_HORIZONTAL; currentDest.w = kSideWallThickness; }
+            else if (type == 5) { srcRect = { 52, 4, 30, 30 }; if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL; }
+            else if (type == 6) { srcRect = { 161, 32, 30, 30 }; if (col == ROOM_TILES_W - 1) flip = SDL_FLIP_HORIZONTAL; }
 
-                // 검은색(R:0, G:0, B:0) 설정
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-                // 현재 타일 위치에 꽉 차는 검은색 사각형 렌더링
-                SDL_RenderFillRect(renderer, &currentDest);
-
-                // 다음 렌더링을 위해 그리기 색상을 기본 흰색으로 복구 (중요)
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-                continue; // 구덩이는 여기서 그리기가 끝났으므로 다음 타일로
-            }
-
-            // 일반 벽(1~6) 그리기
             SDL_RenderCopyEx(renderer, tileTexture, &srcRect, &currentDest, rotationAngle, nullptr, flip);
         }
     }
@@ -495,15 +542,17 @@ std::vector<Vector2D> Map::FindPath(Vector2D startPos, Vector2D targetPos) {
 void Map::LoadRewardRoom() {
     for (int y = 0; y < ROOM_TILES_H; y++) {
         for (int x = 0; x < ROOM_TILES_W; x++) {
-            mapArray[y][x] = rewardRoomPreset[y][x]; // MapConfig.h에서 가져옴
+            mapArray[y][x] = rewardRoomPreset[y][x];
         }
     }
+    InitializeDecorations(); // 보상방 파편 갱신
 }
 
 void Map::LoadBossRoom() {
     for (int y = 0; y < ROOM_TILES_H; y++) {
         for (int x = 0; x < ROOM_TILES_W; x++) {
-            mapArray[y][x] = bossRoomPreset[y][x]; // MapConfig.h에서 가져옴
+            mapArray[y][x] = bossRoomPreset[y][x];
         }
     }
+    InitializeDecorations(); // 보스방 파편 갱신
 }

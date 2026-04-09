@@ -16,6 +16,7 @@ struct Node {
 class Map {
 public:
     Map(SDL_Renderer* ren);
+    void InitializeDecorations();
     ~Map();
 
     void DrawMap();
@@ -50,4 +51,5 @@ private:
 
     // 타일맵 배열
     int mapArray[ROOM_TILES_H][ROOM_TILES_W];
+    int decorationMap[ROOM_TILES_H][ROOM_TILES_W]; // 0: 없음, 1~4: 깨진 타일 종류
 };

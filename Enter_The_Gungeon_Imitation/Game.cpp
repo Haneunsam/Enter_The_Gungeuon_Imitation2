@@ -4,6 +4,7 @@
 #include <iostream>
 #include <cstdlib>
 #include <ctime>
+#include <algorithm>
 
 SDL_Rect Game::camera = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
 
@@ -150,170 +151,38 @@ void Game::update() {
 
     // ★ PLAYING 상태일 때만 게임의 물리와 AI가 돌아갑니다.
     if (currentState == GameState::PLAYING) {
-        if (player) player->Update(deltaTime);
 
+        // 1. 플레이어 업데이트 및 카메라 추적
         if (player) {
+            player->Update(deltaTime);
             Game::camera.x = static_cast<int>(player->position.x + (player->width * GLOBAL_SCALE) / 2 - (Game::camera.w / 2));
             Game::camera.y = static_cast<int>(player->position.y + (player->height * GLOBAL_SCALE) / 2 - (Game::camera.h / 2));
         }
 
+        // 카메라 화면 밖 이탈 방지
         if (Game::camera.x < 0) Game::camera.x = 0;
         if (Game::camera.y < 0) Game::camera.y = 0;
         if (Game::camera.x > ROOM_WIDTH - Game::camera.w) Game::camera.x = ROOM_WIDTH - Game::camera.w;
         if (Game::camera.y > ROOM_HEIGHT - Game::camera.h) Game::camera.y = ROOM_HEIGHT - Game::camera.h;
 
+        // 2. 적 & 보스 AI 업데이트
         if (player) {
             for (auto e : enemies) {
-                e->Update(deltaTime, player->CalculateWorldCenter(), enemies);
+                e->Update(deltaTime, player->GetWorldCenter(), enemies); // ★ Calculate 대신 GetWorldCenter 사용
             }
         }
-
-        // 3-1. 충돌 판정 (플레이어 총알 -> 적)
-        if (player) {
-            for (auto b : player->GetBullets()) {
-                for (auto e : enemies) {
-                    if (e->IsAlive() && CheckCollision(b, e)) {
-                        e->TakeDamage(b->GetDamage(), b->velocity);
-                        b->Destroy();
-                        break;
-                    }
-                }
-            }
-        }
-
-        // 3-2. 충돌 판정 (적 총알 -> 플레이어)
-        if (player && !player->IsRolling()) {
-            for (auto e : enemies) {
-                for (auto b : e->GetBullets()) {
-                    if (CheckCollision(b, player)) {
-                        player->TakeDamage((int)b->GetDamage());
-                        b->Destroy();
-                    }
-                }
-            }
-        }
-
-        // 3-3. 몸통 박치기 판정
-        if (player) {
-            for (auto e : enemies) {
-                if (e->IsAlive() && CheckCollision(player, e)) {
-                    if (player->IsRolling()) {
-                        SDL_Rect pRect = player->GetDestRect();
-                        SDL_Rect eRect = e->GetDestRect();
-                        Vector2D pCenter(pRect.x + pRect.w / 2.0f, pRect.y + pRect.h / 2.0f);
-                        Vector2D eCenter(eRect.x + eRect.w / 2.0f, eRect.y + eRect.h / 2.0f);
-                        Vector2D knockbackDir = eCenter - pCenter;
-
-                        e->TakeDamage(1.0, knockbackDir);
-                    }
-                    else {
-                        player->TakeDamage(1);
-                    }
-                }
-            }
-        }
-
-
-        // -------------------------------------------------------------
-        // ★ 포탈 열기 로직 (방 클리어 시)
-        // -------------------------------------------------------------
-        if (currentStage == 0 && enemies.empty() && !isPortalActive) {
-            isPortalActive = true;
-            // 맵 정중앙에 64x64 크기의 포탈 생성
-            portalRect = { ROOM_WIDTH / 2 - 32, ROOM_HEIGHT / 2 - 32, 64, 64 };
-            std::cout << "방 클리어! 다음 층으로 가는 포탈이 열렸습니다." << std::endl;
-        }
-
-        // ★ 수정: 포탈 진입 판정 (스테이지에 따라 다른 방으로 보냄)
-        if (isPortalActive && player) {
-            SDL_Rect pRect = player->GetDestRect();
-            if (SDL_HasIntersection(&pRect, &portalRect)) {
-                if (currentStage == 0) {
-                    EnterRewardRoom();
-                }
-                else if (currentStage == 1) {
-                    EnterBossRoom(); // 보상방에서 타면 보스방으로!
-                }
-            }
-        }
-
-        // =========================================================
-        // ★ 보스 업데이트 및 충돌 판정 (기존 3-3 박치기 판정 아래쪽에 추가!)
-        // =========================================================
         if (boss) {
-            // 1. 보스 AI 실행 (쫄몹 리스트도 넘겨줌)
-            boss->Update(deltaTime, player->CalculateWorldCenter(), enemies);
-
-            // 2. 플레이어 총알 -> 보스 피격
-            for (auto b : player->GetBullets()) {
-                if (CheckCollision(b, boss)) {
-                    boss->TakeDamage(b->GetDamage());
-                    b->Destroy();
-                }
-            }
-
-            // 3. 보스 총알 -> 플레이어 피격
-            if (!player->IsRolling()) {
-                for (auto b : boss->GetBullets()) {
-                    if (CheckCollision(b, player)) {
-                        player->TakeDamage((int)b->GetDamage());
-                        b->Destroy();
-                    }
-                }
-
-                // 보스와 몸통 박치기
-                if (CheckCollision(player, boss)) {
-                    player->TakeDamage(1);
-                }
-            }
-
-            // 4. 보스 사망 처리
-            if (boss && boss->IsDead()) {
-
-                // 보스의 체력이 0이 되는 순간 쫄몹들은 미리 전멸시킵니다.
-                for (auto e : enemies) {
-                    if (!e->IsDead()) e->TakeDamage(9999.0, { 0, 0 });
-                }
-
-                // ★ 핵심 수정: 체력이 0이어도 시체가 바로 사라지지 않고, 사망 애니메이션이 완전히 끝났을 때 메모리에서 삭제합니다.
-                if (boss->IsFullyDead()) {
-                    delete boss;
-                    boss = nullptr;
-                    std::cout << "보스 처치 완료!! YOU WIN!!" << std::endl;
-
-                    // TODO: 포탈 생성 등 방 클리어 처리
-                }
-            }
+            boss->Update(deltaTime, player->GetWorldCenter(), enemies);  // ★ 여기도 변경
         }
 
-        // -------------------------------------------------------------
-        // ★ 아이템 업데이트 및 삭제 로직
-        // -------------------------------------------------------------
-        // ★ 가장 가까운 아이템 하나만 테두리 빛나게 하기
-        if (player) {
-            Item* closestItem = nullptr;
-            float minInteractionDist = 60.0f; // E키를 누를 수 있는 사거리
+        // =========================================================
+        // ★ 3. 길었던 충돌 및 이벤트 처리는 외부 함수로 던져버립니다!
+        // =========================================================
+        HandleCollisions(deltaTime);
 
-            for (auto item : items) {
-                item->SetFocus(false); // 일단 모든 아이템 테두리 끄기
+        // =========================================================
 
-                float dist = (player->CalculateWorldCenter() - item->GetPosition()).Length();
-
-                if (dist < minInteractionDist) {
-                    // 사거리 안쪽이면서, 제일 가까운 아이템 찾기
-                    if (!closestItem || dist < (player->CalculateWorldCenter() - closestItem->GetPosition()).Length()) {
-                        closestItem = item;
-                    }
-                }
-            }
-
-            // 제일 가까운 아이템만 불 켜기
-            if (closestItem) {
-                closestItem->SetFocus(true);
-            }
-        }
-
-        // 아이템 자체 로직(E키 입력, 획득 처리 등) 업데이트                     
+        // 4. 아이템 업데이트 (애니메이션 등)
         for (auto it = items.begin(); it != items.end(); ) {
             (*it)->Update(deltaTime, player);
             if ((*it)->IsCollected()) {
@@ -324,7 +193,8 @@ void Game::update() {
                 ++it;
             }
         }
-        // 4. 적 사망 처리
+
+        // 5. 시체 청소 (적 & 보스)
         for (auto it = enemies.begin(); it != enemies.end(); ) {
             if ((*it)->IsDead()) {
                 delete* it;
@@ -335,11 +205,166 @@ void Game::update() {
             }
         }
 
-        // ★ 플레이어 사망 시 게임 오버 상태로 전환!
+        // ==========================================================
+        // ★ 보스 사망 체크 및 쫄몹 전멸 기능 복구
+        // ==========================================================
+        if (boss) {
+            // 보스의 체력이 0이 되는 순간 쫄몹들은 미리 전멸시킵니다.
+            if (boss->IsDead()) {
+                for (auto e : enemies) {
+                    if (!e->IsDead()) e->TakeDamage(9999.0, { 0, 0 });
+                }
+            }
+
+            // 사망 애니메이션이 완전히 끝나면 보스를 삭제합니다.
+            if (boss->IsFullyDead()) {
+                delete boss;
+                boss = nullptr;
+                std::cout << "보스 처치 완료!! YOU WIN!!" << std::endl;
+
+                // TODO: 엔딩 크레딧이나 로비로 돌아가는 로직 추가 가능
+            }
+        }
+
+        // 6. 플레이어 사망 체크
         if (player && player->GetHP() <= 0) {
             currentState = GameState::GAMEOVER;
         }
     }
+}
+
+// =========================================================================
+// ★ 밖으로 빼낸 충돌 전담 함수 구현부 (Game.cpp 맨 아래쪽에 추가하세요)
+// =========================================================================
+void Game::HandleCollisions(float deltaTime) {
+    if (!player) return;
+
+    // [1] 플레이어 총알 -> 적 피격 (관통 및 폭발)
+    for (auto b : player->GetBullets()) {
+        for (auto e : enemies) {
+            if (e->IsAlive() && CheckCollision(b, e)) {
+                if (b->canPierce) {
+                    if (std::find(b->hitEnemies.begin(), b->hitEnemies.end(), e) != b->hitEnemies.end()) continue;
+                    b->hitEnemies.push_back(e);
+                }
+
+                e->TakeDamage(b->GetDamage(), b->velocity);
+
+                if (b->isExplosive) {
+                    for (auto other_e : enemies) {
+                        if (other_e == e || !other_e->IsAlive()) continue;
+                        float dist = (other_e->GetWorldCenter() - b->GetPosition()).Length();
+                        if (dist <= b->explosionRadius) {
+                            other_e->TakeDamage(b->GetDamage() * 0.6f, (other_e->GetWorldCenter() - b->GetPosition()).Normalized());
+                        }
+                    }
+                    if (boss && !boss->IsDead()) {
+                        float bossDist = (boss->GetWorldCenter() - b->GetPosition()).Length();
+                        if (bossDist <= b->explosionRadius) boss->TakeDamage(b->GetDamage() * 0.6f);
+                    }
+                    b->Destroy();
+                    break;
+                }
+
+                if (!b->canPierce) {
+                    b->Destroy();
+                    break;
+                }
+            }
+        }
+    }
+
+    // [2] 적 총알 -> 플레이어 피격
+    if (!player->IsRolling()) {
+        for (auto e : enemies) {
+            for (auto b : e->GetBullets()) {
+                if (CheckCollision(b, player)) {
+                    player->TakeDamage(1);
+                    b->Destroy();
+                }
+            }
+            // 적 몸통 박치기
+            if (e->IsAlive() && CheckCollision(player, e)) {
+                if (player->IsRolling()) {
+                    Vector2D knockbackDir = e->GetWorldCenter() - player->GetWorldCenter();
+                    e->TakeDamage(1.0, knockbackDir);
+                }
+                else {
+                    player->TakeDamage(1);
+                }
+            }
+        }
+    }
+
+    // [3] 보스 충돌 로직
+    if (boss && !boss->IsDead()) {
+        // 플레이어 총알 -> 보스
+        for (auto b : player->GetBullets()) {
+            if (CheckCollision(b, boss)) {
+                if (b->canPierce) {
+                    if (b->hasHitBoss) continue;
+                    b->hasHitBoss = true;
+                }
+
+                boss->TakeDamage(b->GetDamage());
+
+                if (b->isExplosive) {
+                    for (auto e : enemies) {
+                        if (!e->IsAlive()) continue;
+                        float dist = (e->GetWorldCenter() - b->GetPosition()).Length();
+                        if (dist <= b->explosionRadius) {
+                            e->TakeDamage(b->GetDamage() * 0.6f, (e->GetWorldCenter() - b->GetPosition()).Normalized());
+                        }
+                    }
+                    b->Destroy();
+                }
+                else if (!b->canPierce) {
+                    b->Destroy();
+                }
+            }
+        }
+
+        // 보스 총알 & 몸통 박치기 -> 플레이어
+        if (!player->IsRolling()) {
+            for (auto b : boss->GetBullets()) {
+                if (CheckCollision(b, player)) {
+                    player->TakeDamage(1);
+                    b->Destroy();
+                }
+            }
+            if (CheckCollision(player, boss)) {
+                player->TakeDamage(1);
+            }
+        }
+    }
+
+    // [4] 포탈 생성 및 상호작용
+    if (currentStage == 0 && enemies.empty() && !isPortalActive) {
+        isPortalActive = true;
+        portalRect = { ROOM_WIDTH / 2 - 32, ROOM_HEIGHT / 2 - 32, 64, 64 };
+    }
+
+    if (isPortalActive) {
+        SDL_Rect pRect = player->GetDestRect();
+        if (SDL_HasIntersection(&pRect, &portalRect)) {
+            if (currentStage == 0) EnterRewardRoom();
+            else if (currentStage == 1) EnterBossRoom();
+        }
+    }
+
+    // [5] 아이템 상호작용 (가장 가까운 아이템 포커싱)
+    Item* closestItem = nullptr;
+    float minInteractionDist = 60.0f;
+    for (auto item : items) {
+        item->SetFocus(false);
+        float dist = (player->GetWorldCenter() - item->GetPosition()).Length();
+        if (dist < minInteractionDist) {
+            if (!closestItem || dist < (player->GetWorldCenter() - closestItem->GetPosition()).Length()) {
+                closestItem = item;
+            }
+        }
+    }
+    if (closestItem) closestItem->SetFocus(true);
 }
 
 void Game::render() {
@@ -437,7 +462,7 @@ void Game::render() {
             RenderTextCentered("BOSS", WINDOW_WIDTH / 2, barY - 20, { 255, 255, 255, 255 });
         }
 
-        
+
         // ★ 게임 오버일 경우 반투명한 빨간 막을 씌우고 글씨를 띄웁니다.
         if (currentState == GameState::GAMEOVER) {
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -479,12 +504,12 @@ void Game::clean() {
         delete item;
     }
     items.clear();
-    
+
     if (boss) { delete boss; boss = nullptr; }
 
     if (uiTexture) SDL_DestroyTexture(uiTexture);
     if (menuBackgroundTexture) SDL_DestroyTexture(menuBackgroundTexture); // 메모리 누수 방지
-    
+
 
     SDL_DestroyWindow(window);
     SDL_DestroyRenderer(renderer);

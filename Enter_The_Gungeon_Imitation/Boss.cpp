@@ -92,6 +92,19 @@ Vector2D Boss::GetWorldCenter() const {
 }
 
 void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapEnemies) {
+    // 좌표/동작 통일: 보스 총알도 플레이어/적과 동일하게 매 프레임 업데이트 및 정리
+    for (auto it = bullets.begin(); it != bullets.end(); ) {
+        (*it)->Update(deltaTime);
+        Vector2D bPos = (*it)->GetPosition();
+        if ((levelMap && levelMap->IsBulletBlocked(bPos.x, bPos.y)) || (*it)->IsDead()) {
+            delete* it;
+            it = bullets.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
+
     // 1. 죽었을 때 애니메이션 처리
     if (hp <= 0) {
         if (currentAnim && currentFrame < (int)currentAnim->size() - 1) {
@@ -106,9 +119,9 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
             isFullyDead = true;
         }
 
-        // 죽어서 누워있는 동안에도 화면 스크롤(카메라)에 맞춰 시체가 제자리에 있게 함
-        destRect.x = (int)(position.x - Game::camera.x);
-        destRect.y = (int)(position.y - Game::camera.y);
+        // 좌표계 통일: destRect는 월드 좌표
+        destRect.x = (int)(position.x);
+        destRect.y = (int)(position.y);
         destRect.w = (int)(width * GLOBAL_SCALE);
         destRect.h = (int)(height * GLOBAL_SCALE);
         return;
@@ -139,10 +152,14 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
         }
 
         if (SDL_GetTicks() > lastPatternTime + 5000) {
-            int randPattern = (mapEnemies.size() >= 3) ? (rand() % 2) : (rand() % 3);
+            // ★ 필드에 적이 3마리 미만일 때만 '소환 패턴(2)'이 선택지에 포함됨
+            int randLimit = (mapEnemies.size() < 3) ? 3 : 2; // 3마리 미만이면 0~2, 아니면 0~1
+            int randPattern = rand() % randLimit;
+
             if (randPattern == 0) currentPattern = BossPattern::JUMP_CIRCLE;
             else if (randPattern == 1) currentPattern = BossPattern::DASH;
-            else if (randPattern == 2) currentPattern = BossPattern::SUMMON;
+            else if (randPattern == 2) currentPattern = BossPattern::SUMMON; // 여기서 2번이 걸림
+
             stateTimer = SDL_GetTicks();
             burstShotsFired = 0;
         }
@@ -152,8 +169,14 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
         velocity = { 0, 0 };
         if (SDL_GetTicks() > stateTimer + 1000) {
             for (int i = 0; i < 12; i++) {
-                float angle = i * (30.0f) * (M_PI / 180.0f);
-                bullets.push_back(new Bullet(pRenderer, centerPos.x, centerPos.y, { cos(angle), sin(angle) }, bossWeaponProfile));
+                float angle = static_cast<float>(i * 30.0 * (M_PI / 180.0));
+                bullets.push_back(new Bullet(
+                    pRenderer,
+                    centerPos.x,
+                    centerPos.y,
+                    { static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)) },
+                    bossWeaponProfile
+                ));
             }
             currentPattern = BossPattern::COOLDOWN;
             lastPatternTime = SDL_GetTicks();
@@ -179,8 +202,29 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
 
     case BossPattern::SUMMON:
         velocity = { 0, 0 };
+        // 기를 모으는 시간 (1.2초) 뒤에 소환
         if (SDL_GetTicks() > stateTimer + 1200) {
-            // ... (쫄몹 소환 로직 동일) ...
+
+            // ★ 필드 제한 상관없이 이 패턴이 실행됐다면 무조건 2마리 소환!
+            for (int i = 0; i < 2; ++i) {
+                // 보스 위치 기준 랜덤 오프셋 생성
+                float spawnX = position.x + (rand() % 300 - 150);
+                float spawnY = position.y + (rand() % 300 - 150);
+
+                // 맵 밖으로 나가거나 벽 안에 스폰되지 않게 체크
+                if (levelMap && !levelMap->IsWallAt(spawnX, spawnY)) {
+                    Enemy* newEnemy = new Enemy("Enemies - Bullet Kin.png", pRenderer, spawnX, spawnY);
+                    newEnemy->SetMap(levelMap);
+                    mapEnemies.push_back(newEnemy);
+                }
+                else {
+                    // 만약 벽이라서 실패했다면 보스 바로 옆에라도 소환
+                    Enemy* newEnemy = new Enemy("Enemies - Bullet Kin.png", pRenderer, position.x, position.y);
+                    newEnemy->SetMap(levelMap);
+                    mapEnemies.push_back(newEnemy);
+                }
+            }
+
             currentPattern = BossPattern::COOLDOWN;
             lastPatternTime = SDL_GetTicks();
             stateTimer = SDL_GetTicks();
@@ -195,9 +239,9 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
         levelMap->ResolveEntityWallCollisions(position.x, position.y, width * GLOBAL_SCALE, height * GLOBAL_SCALE, false);
     }
 
-    // 4. ★ 화면 좌표 갱신 (렌더링 데이터 동기화)
-    destRect.x = (int)(position.x - Game::camera.x);
-    destRect.y = (int)(position.y - Game::camera.y);
+    // 4. ★ 월드 좌표 갱신 (렌더링은 Render에서 카메라 보정)
+    destRect.x = (int)(position.x);
+    destRect.y = (int)(position.y);
     destRect.w = (int)(width * GLOBAL_SCALE); // 이미 생성자에서 width를 키웠으므로 *2 생략
     destRect.h = (int)(height * GLOBAL_SCALE);
 
@@ -257,7 +301,7 @@ void Boss::Update(float deltaTime, Vector2D playerPos, std::vector<Enemy*>& mapE
 void Boss::TakeDamage(double damage) {
     if (hp <= 0) return;
 
-    hp -= damage;
+    hp -= static_cast<int>(damage);
 
     if (hp <= 0) {
         currentPattern = BossPattern::COOLDOWN;
@@ -295,7 +339,10 @@ void Boss::Render(SDL_Renderer* ren) {
         SDL_SetTextureColorMod(objTexture, 255, 255, 255);
     }
 
-    SDL_RenderCopyEx(ren, this->objTexture, &srcRect, &destRect, 0.0, nullptr, flip);
+    SDL_Rect renderRect = destRect;
+    renderRect.x -= Game::camera.x;
+    renderRect.y -= Game::camera.y;
+    SDL_RenderCopyEx(ren, this->objTexture, &srcRect, &renderRect, 0.0, nullptr, flip);
     SDL_SetTextureColorMod(objTexture, 255, 255, 255);
 
     // 총알은 살아있을 때만 그리기

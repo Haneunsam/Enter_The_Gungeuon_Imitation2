@@ -25,6 +25,12 @@ Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Ve
     width = 4;
     height = 4;
     srcRect = { 427, 34, width, height };
+
+    // 기본 탄환(프로필 미사용)은 특수효과를 끈다.
+    canPierce = false;
+    isExplosive = false;
+    explosionRadius = 0.0f;
+    hasHitBoss = false;
 }
 
 // 생성자 2: 플레이어/보스용 (WeaponProfile 기반)
@@ -48,6 +54,10 @@ Bullet::Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponPr
     width = p.bulletW;
     height = p.bulletH;
     srcRect = p.bulletSrc;
+    canPierce = p.canPierce;
+    isExplosive = p.isExplosive;
+    explosionRadius = p.explosionRadius;
+    hasHitBoss = false;
 }
 
 void Bullet::Update(float deltaTime) {

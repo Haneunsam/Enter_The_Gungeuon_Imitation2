@@ -1,30 +1,33 @@
 ﻿#pragma once
 #include "GameObject.h"
 #include "Vector2D.h"
+#include <vector>
 
 struct WeaponProfile;
+class Enemy; // 전방 선언
 
 class Bullet : public GameObject {
 public:
-    // 적 등 구형 호환: 고정 시트 + 데미지
     Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Vector2D dir, double dmg);
-    // 플레이어: 무기 프로필에 맞는 총알 스프라이트·속도·수명
     Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponProfile& profile);
 
     double GetDamage() const { return damage; }
-
     void Update(float deltaTime) override;
-
     void Render(SDL_Renderer* ren);
 
-    // 이 총알이 수명이 다했는지 확인하는 함수
     bool IsDead() const { return dead; }
-
-    // ★ 추가: 현재 총알의 중심 좌표를 반환
-    Vector2D GetPosition() const { return Vector2D(position.x + width / 2, position.y + height / 2); }
-
-    // 총알을 지우는 함수 (충돌 시 호출)
+    // 부모의 GetWorldCenter를 사용하도록 수정하거나 유지
+    Vector2D GetPosition() const { return position; }
     void Destroy() { dead = true; }
+
+    // ===================================================
+    // ★ 특수 효과 및 관통 로직 변수
+    // ===================================================
+    bool canPierce;
+    bool isExplosive;
+    float explosionRadius;
+    std::vector<Enemy*> hitEnemies; // 이미 타격한 적 목록 (중복 타격 방지)
+    bool hasHitBoss;                // 보스 중복 타격 방지
 
 private:
     Vector2D direction;
@@ -33,6 +36,5 @@ private:
     bool dead;
     double damage;
     int lifeMs;
-
     double angle;
 };

@@ -14,7 +14,7 @@ public:
     ~Player();
 
     void Update(float deltaTime) override;
-    Vector2D CalculateWorldCenter() const;
+    Vector2D GetWorldCenter() const override;
     void Render(SDL_Renderer* ren) override;
     std::vector<Bullet*>& GetBullets() { return bullets; }
     bool IsRolling() const { return isRolling; }
