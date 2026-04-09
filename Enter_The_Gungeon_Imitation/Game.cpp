@@ -72,11 +72,12 @@ void Game::ResetGame() {
     for (auto e : enemies) { delete e; }
     enemies.clear();
     if (gameMap) { delete gameMap; gameMap = nullptr; }
+    if (boss) { delete boss; boss = nullptr; }
 
     // 2. 맵 새로 생성
     gameMap = new Map(renderer);
 
-    // 3. 플레이어 안전 스폰
+    // 3. 플레이어 안전 스폰 (벽이나 구덩이가 아닌 곳)
     float startX, startY;
     bool isSafe = false;
     while (!isSafe) {
@@ -89,24 +90,32 @@ void Game::ResetGame() {
     player = new Player("The Robot.png", renderer, startX, startY);
     player->SetMap(gameMap);
 
-    // 4. 적 스폰
-    for (int i = 0; i < 5; ++i) {
+    // =========================================================
+    // ★ 4. 적 스폰 (7 ~ 10 마리 랜덤 생성)
+    // =========================================================
+    int numEnemies = 7 + (rand() % 4); // 7 더하기 (0~3) = 7, 8, 9, 10
+
+    for (int i = 0; i < numEnemies; ++i) {
         float randX, randY, distToPlayer;
         bool isOnWall = true;
+
         do {
             randX = 100.0f + static_cast<float>(rand() % (ROOM_WIDTH - 200));
             randY = 100.0f + static_cast<float>(rand() % (ROOM_HEIGHT - 200));
             float dx = randX - startX;
             float dy = randY - startY;
             distToPlayer = std::sqrt(dx * dx + dy * dy);
+
+            // 맵의 벽이나 장애물 위에 스폰되지 않도록 체크
             isOnWall = gameMap->IsWallAt(randX, randY);
-        } while (distToPlayer < 400.0f || isOnWall);
+        } while (distToPlayer < 400.0f || isOnWall); // 플레이어와 너무 가깝거나 벽이면 다시 뽑기
 
         Enemy* newEnemy = new Enemy("Enemies - Bullet Kin.png", renderer, randX, randY);
         newEnemy->SetMap(gameMap);
         enemies.push_back(newEnemy);
     }
 
+    // 아이템 청소
     for (auto item : items) {
         delete item;
     }
@@ -215,11 +224,65 @@ void Game::update() {
             std::cout << "방 클리어! 다음 층으로 가는 포탈이 열렸습니다." << std::endl;
         }
 
-        // 포탈 진입 판정
+        // ★ 수정: 포탈 진입 판정 (스테이지에 따라 다른 방으로 보냄)
         if (isPortalActive && player) {
             SDL_Rect pRect = player->GetDestRect();
             if (SDL_HasIntersection(&pRect, &portalRect)) {
-                EnterRewardRoom();
+                if (currentStage == 0) {
+                    EnterRewardRoom();
+                }
+                else if (currentStage == 1) {
+                    EnterBossRoom(); // 보상방에서 타면 보스방으로!
+                }
+            }
+        }
+
+        // =========================================================
+        // ★ 보스 업데이트 및 충돌 판정 (기존 3-3 박치기 판정 아래쪽에 추가!)
+        // =========================================================
+        if (boss) {
+            // 1. 보스 AI 실행 (쫄몹 리스트도 넘겨줌)
+            boss->Update(deltaTime, player->CalculateWorldCenter(), enemies);
+
+            // 2. 플레이어 총알 -> 보스 피격
+            for (auto b : player->GetBullets()) {
+                if (CheckCollision(b, boss)) {
+                    boss->TakeDamage(b->GetDamage());
+                    b->Destroy();
+                }
+            }
+
+            // 3. 보스 총알 -> 플레이어 피격
+            if (!player->IsRolling()) {
+                for (auto b : boss->GetBullets()) {
+                    if (CheckCollision(b, player)) {
+                        player->TakeDamage((int)b->GetDamage());
+                        b->Destroy();
+                    }
+                }
+
+                // 보스와 몸통 박치기
+                if (CheckCollision(player, boss)) {
+                    player->TakeDamage(1);
+                }
+            }
+
+            // 4. 보스 사망 처리
+            if (boss && boss->IsDead()) {
+
+                // 보스의 체력이 0이 되는 순간 쫄몹들은 미리 전멸시킵니다.
+                for (auto e : enemies) {
+                    if (!e->IsDead()) e->TakeDamage(9999.0, { 0, 0 });
+                }
+
+                // ★ 핵심 수정: 체력이 0이어도 시체가 바로 사라지지 않고, 사망 애니메이션이 완전히 끝났을 때 메모리에서 삭제합니다.
+                if (boss->IsFullyDead()) {
+                    delete boss;
+                    boss = nullptr;
+                    std::cout << "보스 처치 완료!! YOU WIN!!" << std::endl;
+
+                    // TODO: 포탈 생성 등 방 클리어 처리
+                }
             }
         }
 
@@ -250,19 +313,7 @@ void Game::update() {
             }
         }
 
-        // 아이템 자체 로직(E키 입력, 획득 처리 등) 업데이트
-        for (auto it = items.begin(); it != items.end(); ) {
-            (*it)->Update(deltaTime, player);
-            if ((*it)->IsCollected()) {
-                delete* it;
-                it = items.erase(it);
-            }
-            else {
-                ++it;
-            }
-        }
-        
-        
+        // 아이템 자체 로직(E키 입력, 획득 처리 등) 업데이트                     
         for (auto it = items.begin(); it != items.end(); ) {
             (*it)->Update(deltaTime, player);
             if ((*it)->IsCollected()) {
@@ -329,6 +380,7 @@ void Game::render() {
         }
 
         for (auto e : enemies) e->Render(renderer);
+        if (boss) boss->Render(renderer);
         if (player) player->Render(renderer);
 
         // UI 렌더링
@@ -354,6 +406,37 @@ void Game::render() {
             }
         }
         if (player && mainFont) player->RenderUI(renderer, mainFont);
+
+        // =========================================================
+        // ★ 보스 체력바 UI 그리기
+        // =========================================================
+        if (boss && !boss->IsDead()) {
+            int barWidth = WINDOW_WIDTH - 200; // 양옆 100픽셀씩 여백
+            int barHeight = 24;                // 체력바 두께
+            int barX = 100;                    // 시작 X 좌표
+            int barY = WINDOW_HEIGHT - 60;     // 화면 맨 아래쪽 배치
+
+            // 1. 까만색 테두리
+            SDL_Rect borderRect = { barX - 4, barY - 4, barWidth + 8, barHeight + 8 };
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderFillRect(renderer, &borderRect);
+
+            // 2. 어두운 빨간색 배경 (깎인 체력 부분)
+            SDL_Rect bgRect = { barX, barY, barWidth, barHeight };
+            SDL_SetRenderDrawColor(renderer, 60, 10, 10, 255);
+            SDL_RenderFillRect(renderer, &bgRect);
+
+            // 3. 밝은 빨간색 현재 체력 바
+            float hpRatio = (float)boss->GetHP() / boss->GetMaxHP();
+            if (hpRatio < 0) hpRatio = 0.0f; // 음수 방지
+            SDL_Rect fgRect = { barX, barY, (int)(barWidth * hpRatio), barHeight };
+            SDL_SetRenderDrawColor(renderer, 220, 20, 20, 255);
+            SDL_RenderFillRect(renderer, &fgRect);
+
+            // 4. 보스 이름 텍스트 (체력바 바로 위에 중앙 정렬)
+            RenderTextCentered("BOSS", WINDOW_WIDTH / 2, barY - 20, { 255, 255, 255, 255 });
+        }
+
         
         // ★ 게임 오버일 경우 반투명한 빨간 막을 씌우고 글씨를 띄웁니다.
         if (currentState == GameState::GAMEOVER) {
@@ -396,9 +479,12 @@ void Game::clean() {
         delete item;
     }
     items.clear();
+    
+    if (boss) { delete boss; boss = nullptr; }
 
     if (uiTexture) SDL_DestroyTexture(uiTexture);
     if (menuBackgroundTexture) SDL_DestroyTexture(menuBackgroundTexture); // 메모리 누수 방지
+    
 
     SDL_DestroyWindow(window);
     SDL_DestroyRenderer(renderer);
@@ -431,9 +517,12 @@ bool Game::CheckCollision(GameObject* a, GameObject* b) {
 
 void Game::EnterRewardRoom() {
     currentStage = 1;
-    isPortalActive = false;
 
-    // 1. ★ 맵 배열을 보상방 데이터로 덮어씌웁니다!
+    // ★ 핵심 수정: 보스방으로 갈 수 있게 포탈을 다시 켜두고 위치를 위쪽으로 옮깁니다!
+    isPortalActive = true;
+    portalRect = { ROOM_WIDTH / 2 - 32, 100, 64, 64 };
+
+    // 1. 맵 배열을 보상방 데이터로 덮어씌웁니다!
     if (gameMap) {
         gameMap->LoadRewardRoom();
     }
@@ -448,4 +537,25 @@ void Game::EnterRewardRoom() {
         items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f, ROOM_HEIGHT / 2.0f, ItemType::FULL_HEART));
         items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f + 100.0f, ROOM_HEIGHT / 2.0f, ItemType::HALF_HEART));
     }
+}
+
+// ★ 추가: 보스방 진입 함수
+void Game::EnterBossRoom() {
+    currentStage = 2; // 스테이지 2 (보스전)
+    isPortalActive = false; // 이제 포탈 닫기
+
+    if (gameMap) gameMap->LoadBossRoom(); // Map.h에 추가하신 프리셋 로드
+
+    player->position.x = ROOM_WIDTH / 2.0f;
+    player->position.y = ROOM_HEIGHT - 100.0f;
+
+    // 아이템 청소
+    for (auto item : items) delete item;
+    items.clear();
+
+    // ★ 보스 스폰! (방 정중앙)
+    boss = new Boss("Bosses - Shades.png", renderer, ROOM_WIDTH / 2.0f - 14, ROOM_HEIGHT / 2.0f - 50);
+    boss->SetMap(gameMap);
+
+    std::cout << "보스 방 진입! 전투 시작!" << std::endl;
 }

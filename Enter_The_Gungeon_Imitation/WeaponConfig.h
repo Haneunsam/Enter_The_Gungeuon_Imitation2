@@ -48,11 +48,12 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
         "weapon.png", 98, 120, 183,
         { 1, 2, 10, 5 }, 3,
         5.0, 150,
-        0, 0, 0, 0,
-        true,
 
-        // ★ Default 무기: 무한탄창이므로 장전 모션 끔
-        false, 0, {},
+        // ★ 수정: 탄창 16발, 최대 예비 0, 시작 예비 0, 장전 시간 1000ms (1초)
+        16, 0, 0, 1000,
+        true, // 예비 탄약이 무한이라는 뜻
+
+        false, 0, {}, // 기본 총기는 빙글 도는 장전 모션 사용
 
         "weapon.png", 98, 120, 183,
         { 3, 10, 5, 5 }, 10, 10,

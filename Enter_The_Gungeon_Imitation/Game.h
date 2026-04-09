@@ -8,6 +8,7 @@
 #include "Enemy.h"
 #include "Map.h"
 #include "Item.h"
+#include "Boss.h"
 
 // ★ 1. 게임의 3가지 상태를 정의합니다.
 enum class GameState {
@@ -63,4 +64,8 @@ private:
     std::vector<Item*> items; // 땅에 떨어진 아이템들
 
     void EnterRewardRoom(); // 보상방으로 이동하는 함수
+
+    // ★ 2. 보스 관련 변수 및 함수 추가
+    Boss* boss = nullptr;
+    void EnterBossRoom();
 };

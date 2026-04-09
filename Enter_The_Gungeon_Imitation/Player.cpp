@@ -344,7 +344,14 @@ void Player::RenderUI(SDL_Renderer* ren, TTF_Font* font) {
     const WeaponProfile& wp = equippedGun->GetProfile();
 
     if (wp.infiniteAmmo) {
-        ammoText = (const char*)u8"∞ / ∞";
+        // ★ 수정: 현재 탄창 안의 총알 갯수를 가져오고, 예비 탄약 쪽에만 무한(∞)을 표시합니다!
+        int current = equippedGun->GetAmmoInMag();
+        ammoText = std::to_string(current) + (const char*)u8" / ∞";
+
+        // 기본 무기도 장전 중일 때는 표시
+        if (equippedGun->IsReloading()) {
+            ammoText += " [Reloading...]";
+        }
     }
     else {
         int current = equippedGun->GetAmmoInMag();

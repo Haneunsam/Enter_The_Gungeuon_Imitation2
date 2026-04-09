@@ -53,6 +53,7 @@ public:
         }
     }
 
+    Weapon* GetWeapon() const { return equippedGun; }
 
     SDL_Texture* GetTexture() const { return objTexture; }
 

@@ -45,10 +45,16 @@ void Item::Update(float deltaTime, Player* player) {
         if (InputManager::GetInstance()->GetKeyPressed(SDL_SCANCODE_E)) {
 
             if (itemType == ItemType::AMMO) {
-                // 탄약 최대 충전
-                player->FillAmmoToMax();
-                isCollected = true;
-                std::cout << "탄약 최대치까지 보충 완료!" << std::endl;
+                // ★ 추가: 플레이어의 무기가 '예비 탄약 무한(기본 무기)'인지 체크합니다.
+                // (만약 에러가 난다면 유저님의 Player 클래스에 맞춰 GetWeapon() 등의 함수명으로 바꿔주세요!)
+                if (player->GetWeapon() && player->GetWeapon()->GetProfile().infiniteAmmo) {
+                    std::cout << "기본 무기는 탄약을 먹을 필요가 없습니다!" << std::endl;
+                }
+                else {
+                    player->FillAmmoToMax();
+                    isCollected = true;
+                    std::cout << "탄약 최대치까지 보충 완료!" << std::endl;
+                }
             }
             else if (itemType == ItemType::FULL_HEART || itemType == ItemType::HALF_HEART) {
                 int currentHp = player->GetHP();
@@ -96,6 +102,7 @@ void Item::Render(SDL_Renderer* ren) {
         SDL_RenderCopy(ren, texture, &srcRect, &outlineRect);
         outlineRect = { destRect.x + thickness, destRect.y, destRect.w, destRect.h };
         SDL_RenderCopy(ren, texture, &srcRect, &outlineRect);
+
 
         // 2. 다른 걸 그릴 때 에러가 안 나게 원래 모드(BLEND)로 무조건 복구!
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);

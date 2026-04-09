@@ -398,6 +398,8 @@ void Enemy::UpdateAnimation(int delay) {
     }
 }
 
+
+
 void Enemy::FinalizePosition(float deltaTime, bool canPassPit) {
     if (!isFalling) {
         if (position.x < 0) position.x = 0;

@@ -17,8 +17,9 @@ Weapon::Weapon(const WeaponProfile& p, SDL_Renderer* ren)
     srcRect = profile.gunSrc;
 
     if (profile.infiniteAmmo) {
-        ammoInMag = profile.magazineSize > 0 ? profile.magazineSize : 999;
-        reserveAmmo = 0;
+        // ★ 수정: 무한 탄약이어도 탄창 안의 총알(16발)은 정해진 대로 가집니다.
+        ammoInMag = profile.magazineSize;
+        reserveAmmo = 999; // 표시용 또는 무의미한 숫자
     }
     else {
         ammoInMag = profile.magazineSize;
@@ -31,24 +32,30 @@ Weapon::Weapon(const WeaponProfile& p, SDL_Renderer* ren)
 
 void Weapon::UpdateReload() {
     if (!isReloading) return;
-    if (profile.infiniteAmmo) {
-        isReloading = false;
-        return;
-    }
+
+    // 무한 탄약이라고 즉시 취소하는 로직 삭제 (장전 시간을 기다려야 함!)
     if (SDL_GetTicks() < reloadStartTime + static_cast<Uint32>(profile.reloadTimeMs)) return;
 
     const int need = profile.magazineSize - ammoInMag;
-    const int take = std::min(need, reserveAmmo);
-    ammoInMag += take;
-    reserveAmmo -= take;
+
+    // ★ 수정: 예비 탄약이 무한이라면 무조건 16발을 꽉 채워줍니다.
+    if (profile.infiniteAmmo) {
+        ammoInMag += need;
+    }
+    else {
+        const int take = std::min(need, reserveAmmo);
+        ammoInMag += take;
+        reserveAmmo -= take;
+    }
     isReloading = false;
 }
 
 void Weapon::TryBeginReload() {
-    if (profile.infiniteAmmo) return;
     if (isReloading) return;
     if (ammoInMag >= profile.magazineSize) return;
-    if (reserveAmmo <= 0) return;
+
+    // ★ 수정: 일반 총기인데 예비 탄약이 없으면 장전 불가 (무한 무기는 프리패스)
+    if (!profile.infiniteAmmo && reserveAmmo <= 0) return;
 
     isReloading = true;
     reloadStartTime = SDL_GetTicks();
@@ -59,7 +66,8 @@ bool Weapon::TryConsumeShot() {
 
     if (isReloading) return false;
 
-    if (profile.infiniteAmmo) return true;
+    // ★ 수정: 이 부분이 삭제되었습니다. 무한 탄약이어도 총알을 소모해야 함!
+    // if (profile.infiniteAmmo) return true; 
 
     if (ammoInMag <= 0) {
         TryBeginReload();
