@@ -14,7 +14,8 @@
 enum class GameState {
     MENU,
     PLAYING,
-    GAMEOVER
+    GAMEOVER,
+    ENDING
 };
 
 class Game {
@@ -30,6 +31,12 @@ public:
     void render();
     void clean();
     bool running() { return isRunning; }
+
+    // 공포탄 파동 이펙트용 변수
+    bool isBlankEffectActive = false;
+    float currentBlankRadius = 0.0f;
+    float maxBlankRadius = 400.0f;  // 공포탄의 최대 범위 (픽셀)
+    Vector2D blankCenterPos;        // 공포탄이 터진 중심 위치
 
 private:
     bool isRunning;

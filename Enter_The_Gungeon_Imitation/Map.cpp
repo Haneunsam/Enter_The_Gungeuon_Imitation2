@@ -321,7 +321,7 @@ void Map::DrawMap() {
         for (int col = 0; col < ROOM_TILES_W; col++) {
             int type = mapArray[row][col];
             // 상단 벽(1), 모서리(5,6), 중앙기둥(8)만 입체감 적용
-            if (type == 1 || type == 5 || type == 6 || type == 8) {
+            if (type == 1 || type == 8) {
                 SDL_Rect shadowRect = {
                     (col * TILE_PIXEL) - Game::camera.x + sOffset,
                     (row * TILE_PIXEL) - Game::camera.y - sOffset,

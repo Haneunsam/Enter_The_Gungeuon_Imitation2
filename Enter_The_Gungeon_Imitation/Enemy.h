@@ -17,11 +17,13 @@ public:
 
     bool IsDead() const { return isFullyDead && bullets.empty(); }
     bool IsAlive() const { return hp > 0; }
+    bool IsFalling() const { return isFalling; }
     void TakeDamage(double damage, Vector2D bulletDir);
     Vector2D GetWorldCenter() const override;
 
     std::vector<Bullet*>& GetBullets() { return bullets; }
     void SetMap(Map* map) { levelMap = map; }
+    void ApplyKnockback(Vector2D dir, float force);
 
 private:
     // -------------------------------------------------------------

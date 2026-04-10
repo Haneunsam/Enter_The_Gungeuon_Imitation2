@@ -4,7 +4,8 @@
 #include "Bullet.h"
 #include "WeaponConfig.h"
 #include <vector>
-#include <SDL_ttf.h> 
+#include <SDL_ttf.h>
+#include <SDL_image.h> // UI 이미지 로드를 위해 필요할 수 있습니다.
 
 class Map;
 
@@ -30,11 +31,8 @@ public:
 
     int GetHP() const { return hp; }
     int GetMaxHearts() const { return maxHearts; }
-
-    // ★ 나중에 최대 체력 증가 아이템을 먹었을 때 쓸 함수
     void AddMaxHeart() { maxHearts += 1; }
 
-    // 체력 회복 아이템을 먹었을 때 쓸 함수 (최대치를 넘지 않도록 방어)
     void Heal(int amount) {
         hp += amount;
         int maxHp = maxHearts * 2;
@@ -53,15 +51,27 @@ public:
         }
     }
 
+    // =========================================================
+    // ★ 공포탄(Blank) 관련 함수
+    // =========================================================
+    void AddBlank(int amount) { blanks += amount; }
+    int GetBlankCount() const { return blanks; }
+
+    // Game.cpp에서 공포탄을 썼는지 확인하고 신호를 끄는 함수
+    bool ConsumeBlankSignal() {
+        if (blankSignal) {
+            blankSignal = false;
+            return true;
+        }
+        return false;
+    }
+
     Weapon* GetWeapon() const { return equippedGun; }
-
     SDL_Texture* GetTexture() const { return objTexture; }
-
     void SetMap(Map* map) { levelMap = map; }
-
     void RenderUI(SDL_Renderer* ren, TTF_Font* font);
 
-
+    bool BounceDuringRoll(Vector2D bounceDir);
 
 private:
     Map* levelMap;
@@ -72,7 +82,7 @@ private:
     std::vector<Bullet*> bullets;
     Uint32 lastFireTime;
 
-    // 구르기(Dodge Roll) 전용 변수들
+    // 구르기 관련 변수들
     bool isRolling;
     bool isInvincible;
     float rollDistance;
@@ -80,13 +90,19 @@ private:
     Uint32 rollStartTime;
     int rollDuration;
     Vector2D rollDirection;
-
-    int maxHearts; // ★ 최대 하트 칸 수 (기본 3)
-    int hp;        // ★ 현재 체력 (기본 maxHearts * 2)
-    bool isHit;            // 피격 후 무적 깜빡임 상태인가?
-    Uint32 hitStartTime;   // 피격 당한 시간
-
-    // 구르기 전용 애니메이션 (걷기/대기는 부모가 관리하므로 구르기만 남김!)
-    std::vector<SDL_Rect> rollDownFrames, rollUpFrames, rollSideFrames, rollSideBackFrames;
     Uint32 lastRollEndTime;
+
+    int maxHearts;
+    int hp;
+    bool isHit;
+    Uint32 hitStartTime;
+
+    // =========================================================
+    // ★ 공포탄 및 UI 전용 변수
+    // =========================================================
+    int blanks;             // 현재 공포탄 개수
+    bool blankSignal;       // 공포탄 발동 신호 플래그
+    SDL_Texture* uiTexture; // Ui.png 텍스처
+
+    std::vector<SDL_Rect> rollDownFrames, rollUpFrames, rollSideFrames, rollSideBackFrames;
 };

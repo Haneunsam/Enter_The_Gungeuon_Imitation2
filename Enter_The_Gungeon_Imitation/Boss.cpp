@@ -8,13 +8,11 @@
 Boss::Boss(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     : GameObject(texturesheet, ren, x, y, 0, 152, 239), levelMap(nullptr), pRenderer(ren)
 {
-    hp = 2000;
+    hp = 1000; //2000;
     maxHp = hp;
     speed = PLAYER_SPEED * 0.6f;
     width = 36;
     height = 58;
-
-    isFullyDead = false;
 
     currentPattern = BossPattern::COOLDOWN;
     lastPatternTime = SDL_GetTicks();
@@ -342,6 +340,25 @@ void Boss::Render(SDL_Renderer* ren) {
     SDL_Rect renderRect = destRect;
     renderRect.x -= Game::camera.x;
     renderRect.y -= Game::camera.y;
+
+    // =========================================================
+    // ★ [그림자 추가] 보스 발 밑 둥근 그림자 (살짝 더 진하게)
+    // =========================================================
+    int shadowCX = renderRect.x + (renderRect.w / 2);
+    int shadowCY = renderRect.y + renderRect.h;
+    int radiusX = (int)(renderRect.w * 0.4f);
+    int radiusY = (int)(radiusX * 0.35f); // 보스는 살짝 덜 납작하게
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 120); // 반투명 검은색 (알파 120)
+    for (int dy = -radiusY; dy <= radiusY; ++dy) {
+        int dx = (int)(radiusX * std::sqrt(1.0 - (dy * dy) / (float)(radiusY * radiusY)));
+        SDL_RenderDrawLine(ren, shadowCX - dx, shadowCY + dy, shadowCX + dx, shadowCY + dy);
+    }
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+    // =========================================================
+
+    // 본체 렌더링
     SDL_RenderCopyEx(ren, this->objTexture, &srcRect, &renderRect, 0.0, nullptr, flip);
     SDL_SetTextureColorMod(objTexture, 255, 255, 255);
 
