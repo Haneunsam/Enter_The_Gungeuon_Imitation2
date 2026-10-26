@@ -1,4 +1,5 @@
-﻿#include "Weapon.h"
+#include "GameClock.h"
+#include "Weapon.h"
 #include "Game.h"
 #include <algorithm>
 #include <cmath>
@@ -17,9 +18,9 @@ Weapon::Weapon(const WeaponProfile& p, SDL_Renderer* ren)
     srcRect = profile.gunSrc;
 
     if (profile.infiniteAmmo) {
-        // ★ 수정: 무한 탄약이어도 탄창 안의 총알(16발)은 정해진 대로 가집니다.
+        // 무한 탄약은 예비 탄약에만 적용하며 탄창은 프로필 크기로 제한
         ammoInMag = profile.magazineSize;
-        reserveAmmo = 999; // 표시용 또는 무의미한 숫자
+        reserveAmmo = 999; // 무한 예비 탄약용 값 (실제 장전·UI 수량에는 사용하지 않음)
     }
     else {
         ammoInMag = profile.magazineSize;
@@ -33,12 +34,12 @@ Weapon::Weapon(const WeaponProfile& p, SDL_Renderer* ren)
 void Weapon::UpdateReload() {
     if (!isReloading) return;
 
-    // 무한 탄약이라고 즉시 취소하는 로직 삭제 (장전 시간을 기다려야 함!)
-    if (SDL_GetTicks() < reloadStartTime + static_cast<Uint32>(profile.reloadTimeMs)) return;
+    // 무한 예비 탄약 무기도 장전 시간이 지난 뒤 탄창 보충
+    if (GameClock::Now() < reloadStartTime + static_cast<Uint32>(profile.reloadTimeMs)) return;
 
     const int need = profile.magazineSize - ammoInMag;
 
-    // ★ 수정: 예비 탄약이 무한이라면 무조건 16발을 꽉 채워줍니다.
+    // 무한 예비 탄약은 차감 없이 프로필의 탄창 크기까지 보충
     if (profile.infiniteAmmo) {
         ammoInMag += need;
     }
@@ -54,11 +55,11 @@ void Weapon::TryBeginReload() {
     if (isReloading) return;
     if (ammoInMag >= profile.magazineSize) return;
 
-    // ★ 수정: 일반 총기인데 예비 탄약이 없으면 장전 불가 (무한 무기는 프리패스)
+    // 유한 탄약 무기는 예비 탄약이 있을 때만 장전 시작
     if (!profile.infiniteAmmo && reserveAmmo <= 0) return;
 
     isReloading = true;
-    reloadStartTime = SDL_GetTicks();
+    reloadStartTime = GameClock::Now();
 }
 
 bool Weapon::TryConsumeShot() {
@@ -66,8 +67,7 @@ bool Weapon::TryConsumeShot() {
 
     if (isReloading) return false;
 
-    // ★ 수정: 이 부분이 삭제되었습니다. 무한 탄약이어도 총알을 소모해야 함!
-    // if (profile.infiniteAmmo) return true; 
+    // 모든 무기는 탄창을 소모하며, 비면 자동 장전 시작
 
     if (ammoInMag <= 0) {
         TryBeginReload();
@@ -111,34 +111,28 @@ void Weapon::Render(SDL_Renderer* ren) {
     SDL_Point currentPivot = pivot;
 
     if (isReloading && profile.reloadTimeMs > 0) {
-        float progress = (SDL_GetTicks() - reloadStartTime) / (float)profile.reloadTimeMs;
+        float progress = (GameClock::Now() - reloadStartTime) / (float)profile.reloadTimeMs;
         if (progress > 1.0f) progress = 1.0f;
 
-        // -------------------------------------------------------------
-        // ★ 수정 1: 반동(내려가는) 효과 줄이기 
-        // 15.0f로 너무 깊이 내려가던 값을 3.0f~5.0f로 대폭 줄이거나 0으로 만드세요!
-        // -------------------------------------------------------------
+        // 장전 중 총을 최대 3픽셀 내렸다가 원래 위치로 복귀
         float dipAmount = static_cast<float>(std::sin(progress * M_PI) * 3.0);
         renderRect.y += (int)dipAmount;
 
-        // 1. 프로필에 장전 애니메이션이 있다면?
+        // 전용 장전 프레임이 있으면 진행률에 맞춰 선택
         if (profile.hasReloadAnim && profile.reloadFrameCount > 0) {
             int frameIndex = (int)(progress * profile.reloadFrameCount);
             if (frameIndex >= profile.reloadFrameCount) frameIndex = profile.reloadFrameCount - 1;
 
             currentSrc = profile.reloadFrames[frameIndex];
 
-            // -------------------------------------------------------------
-            // ★ 수정 2: 프레임 높이가 커질 때 쏠림 방지 (중앙 정렬 보정)
-            // -------------------------------------------------------------
-            int defaultHeight = srcRect.h * profile.gunRenderScale;    // 원래 높이 (6 * 3 = 18)
-            int currentHeight = currentSrc.h * profile.gunRenderScale; // 현재 높이 (최대 21 * 3 = 63)
-            int heightDiff = currentHeight - defaultHeight;            // 커진 만큼의 차이
+            // 프레임 높이가 달라도 총의 세로 중심과 회전 중심 유지
+            int defaultHeight = srcRect.h * profile.gunRenderScale;
+            int currentHeight = currentSrc.h * profile.gunRenderScale;
+            int heightDiff = currentHeight - defaultHeight;
 
             renderRect.w = currentSrc.w * profile.gunRenderScale;
             renderRect.h = currentHeight;
 
-            // 핵심: 커진 높이의 절반만큼 Y좌표를 위로 빼서(올려서) 총이 아래로 길어지는 것을 막습니다!
             renderRect.y -= (heightDiff / 2);
 
             currentPivot.y = renderRect.h / 2;
@@ -156,17 +150,14 @@ void Weapon::Render(SDL_Renderer* ren) {
     // 최종 그리기
     SDL_RenderCopyEx(ren, objTexture, &currentSrc, &renderRect, renderAngle, &currentPivot, flip);
 
-    // -------------------------------------------------------------
-    // ★ 장전 게이지 바 (시각적 피드백 유지)
-    // -------------------------------------------------------------
+    // 총 위에 장전 진행률 표시
     if (isReloading && profile.reloadTimeMs > 0) {
-        float progress = (SDL_GetTicks() - reloadStartTime) / (float)profile.reloadTimeMs;
+        float progress = (GameClock::Now() - reloadStartTime) / (float)profile.reloadTimeMs;
         if (progress > 1.0f) progress = 1.0f;
 
         int barWidth = 40;
         int barHeight = 6;
 
-        // ★ 핵심 해결 2: 장전 바가 무조건 총기의 '정중앙' 위에 예쁘게 뜨도록 X좌표 보정!
         int barX = renderRect.x + (renderRect.w / 2) - (barWidth / 2);
         int barY = renderRect.y - 15;
 
@@ -181,15 +172,15 @@ void Weapon::Render(SDL_Renderer* ren) {
         SDL_SetRenderDrawColor(ren, 255, 180, 0, 255);
         SDL_RenderFillRect(ren, &fgRect);
 
-        // ★ 핵심 해결 3: 다른 것들이 노란색으로 물들지 않도록 붓 색깔을 흰색으로 복구!
+        // 다음 렌더링에 영향을 주지 않도록 그리기 색상 복구
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
     }
 }
 
 void Weapon::RenderUI(SDL_Renderer* ren, int screenX, int screenY) {
-    // UI용으로 크기를 적당히 뻥튀기합니다 (예: 원본의 4배)
+    // UI 무기 아이콘은 원본 크기의 4배로 표시
     SDL_Rect uiDest = { screenX, screenY, width * 4, height * 4 };
 
-    // ★ 핵심: Game::camera.x, y 를 빼지 않습니다!
+    // UI는 화면 좌표를 사용하므로 카메라 오프셋을 적용하지 않음
     SDL_RenderCopy(ren, objTexture, &srcRect, &uiDest);
 }

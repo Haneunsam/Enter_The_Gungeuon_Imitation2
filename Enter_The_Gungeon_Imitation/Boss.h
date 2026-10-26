@@ -21,6 +21,7 @@ public:
     void Render(SDL_Renderer* ren);
     void TakeDamage(double damage);
 
+    // 체력 소진 시 전투 종료, 사망 애니메이션 종료 시 포탈 생성 및 객체 제거
     bool IsDead() const { return hp <= 0; }
     bool IsFullyDead() const { return isFullyDead; }
     int GetHP() const { return hp; }
@@ -50,9 +51,7 @@ private:
     bool isDashing;
     Vector2D dashDir;
 
-    // =========================================================
-    // ★ 8방향 기반(대각선+정면) 애니메이션 프레임 벡터
-    // =========================================================
+    // 정면·대각선 프레임과 좌우 반전으로 방향별 애니메이션 구성
     SDL_RendererFlip flip;
     std::vector<SDL_Rect>* currentAnim;
     int currentFrame;
@@ -65,7 +64,7 @@ private:
     // 걷기 (오른쪽 아래, 오른쪽 위)
     std::vector<SDL_Rect> walkDownRightFrames, walkUpRightFrames;
 
-    // 대쉬 (준비, 오른쪽 아래, 오른쪽 위)
+    // 돌진 (준비, 오른쪽 아래, 오른쪽 위)
     std::vector<SDL_Rect> dashPrepFrames, dashDownRightFrames, dashUpRightFrames;
 
     // 특수 (정면)

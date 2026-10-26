@@ -1,4 +1,5 @@
-﻿#include "Enemy.h"
+#include "GameClock.h"
+#include "Enemy.h"
 #include "Define.h"
 #include "Map.h"
 #include "WeaponConfig.h"
@@ -7,19 +8,19 @@
 #include <iostream>
 #include <cmath>
 #include <algorithm>
-#include <cstdlib> // rand() 사용
+#include <cstdlib>
 
 Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     : GameObject(texturesheet, ren, x, y, 0, 152, 239), levelMap(nullptr)
 {
     speed = ENEMY_SPEED;
-    hp = 25; // 50;
+    hp = 25;
     equippedGun = new Weapon(GetWeaponProfile(WeaponId::Bullet_Kins_Gun), ren);
     pRenderer = ren;
     lastFireTime = 0;
     fireRate = ENEMY_FIRE_RATE;
     currentFrame = 0;
-    frameTimer = SDL_GetTicks();
+    frameTimer = GameClock::Now();
     isMoving = false;
     currentFacing = Facing::DOWN;
     isHit = false;
@@ -38,16 +39,16 @@ Enemy::Enemy(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     aimDir = { 1, 0 };
     width = 14; height = 25;
 
-    // --- AI 상태 초기화 ---
+    // AI 상태 초기화
     currentState = AIState::IDLE;
-    stateTimer = SDL_GetTicks();
+    stateTimer = GameClock::Now();
     stateDuration = 1000 + rand() % 1000;
     wanderDir = { 0, 0 };
     strafeSign = 1;
     strafeSwitchTime = 0;
     pathIndex = 0;
 
-    // --- 애니메이션 데이터 ---
+    // 애니메이션 데이터
     int idleStartY = 15; int idleSideStartX = 5; int idleGap = 15;
     for (int i = 0; i < 2; ++i) idleSideFrames.push_back({ idleSideStartX + (i * idleGap), idleStartY, width, height });
     std::vector<std::vector<int>> walkSide = { {5, 52, 13, 24}, {20, 52, 19, 24}, {38, 52, 19, 24}, {56, 52, 16, 24}, {71, 52, 19, 24}, {89, 52, 20, 24} };
@@ -78,9 +79,7 @@ Enemy::~Enemy() {
 }
 
 void Enemy::Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*>& enemies) {
-    // -------------------------------------------------------------
-    // 총알 업데이트 (변경 없음)
-    // -------------------------------------------------------------
+    // 적 사망 이후에도 남아 있는 탄환을 갱신하고 제거
     for (auto it = bullets.begin(); it != bullets.end(); ) {
         (*it)->Update(deltaTime);
         Vector2D bPos = (*it)->GetPosition();
@@ -119,44 +118,39 @@ void Enemy::Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*
         if (isHit) {
             velocity = knockbackVelocity;
             knockbackVelocity -= knockbackVelocity * KNOCKBACK_FRICTION * deltaTime;
-            if (SDL_GetTicks() > hitStartTime + HIT_DURATION) {
-                isHit = false; isRecovering = true; recoveryStartTime = SDL_GetTicks();
+            if (GameClock::Now() > hitStartTime + HIT_DURATION) {
+                isHit = false; isRecovering = true; recoveryStartTime = GameClock::Now();
             }
             targetAnim = &hitFrames;
         }
         else {
             velocity = { 0, 0 };
-            if (SDL_GetTicks() > recoveryStartTime + RECOVERY_DURATION) isRecovering = false;
+            if (GameClock::Now() > recoveryStartTime + RECOVERY_DURATION) isRecovering = false;
         }
     }
     else {
         // AI 실행 (목표 속도 및 방향 계산)
         ExecuteAI(deltaTime, playerPos, centerPos, (playerPos - centerPos).Length());
 
-        // ==============================================================
-        // ★ 적군 겹침 방지 (Soft Collision / Separation) 로직 ★
-        // ==============================================================
+        // 가까운 적 사이에 분리 속도를 더해 겹침 완화
         Vector2D pushForce = { 0, 0 };
-        float minRadius = 35.0f; // 유지해야 할 최소 거리 (히트박스 크기에 맞게 조절)
+        float minRadius = 35.0f; // 분리 속도가 적용되는 중심 간 거리(픽셀)
 
         for (Enemy* other : enemies) {
-            // 자기 자신이거나, 죽어가는 적은 무시합니다.
+            // 자신과 사망 처리 중인 적은 분리 대상에서 제외
             if (other == this || other->isDying || other->isFalling || other->isFullyDead) continue;
 
             Vector2D diff = centerPos - other->GetWorldCenter();
             float dist = diff.Length();
 
-            // 다른 적이 내 반경(minRadius) 안에 들어왔다면?
             if (dist > 0 && dist < minRadius) {
-                // 가까울수록 밀어내는 힘(pushStrength)이 강해집니다.
+                // 거리가 가까울수록 분리 강도 증가
                 float pushStrength = (minRadius - dist) / minRadius;
 
-                // 밀어내는 벡터를 누적합니다. (180.0f는 밀어내는 힘의 세기)
                 pushForce += diff.Normalized() * pushStrength * 180.0f;
             }
         }
 
-        // AI가 결정한 이동 속도에 '밀어내는 힘'을 자연스럽게 섞어줍니다.
         velocity.x += pushForce.x;
         velocity.y += pushForce.y;
     }
@@ -168,13 +162,14 @@ void Enemy::Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*
 
 void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, float distance) {
     bool hasLOS = levelMap ? levelMap->HasLineOfSight(centerPos, playerPos) : false;
+    // 공격 범위에 한 번 들어오면 시야가 끊겨도 추적 상태 유지
     if (distance < ENEMY_ATTACK_RANGE) isAgro = true;
 
     Vector2D moveDir = { 0, 0 };
     aimDir = (playerPos - centerPos).Normalized(); // 기본적으로 플레이어를 향함
 
     if (!isAgro) {
-        if (SDL_GetTicks() > stateTimer + stateDuration) {
+        if (GameClock::Now() > stateTimer + stateDuration) {
             if (currentState == AIState::IDLE) {
                 currentState = AIState::WANDER;
                 stateDuration = 1000 + rand() % 1500;
@@ -186,7 +181,7 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
                 stateDuration = 1000 + rand() % 1500;
                 wanderDir = { 0, 0 };
             }
-            stateTimer = SDL_GetTicks();
+            stateTimer = GameClock::Now();
         }
         moveDir = wanderDir;
     }
@@ -195,16 +190,16 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
             currentPath.clear();
             pathIndex = 0;
 
-            if (distance <= ENEMY_ATTACK_RANGE && SDL_GetTicks() > lastFireTime + fireRate) {
-                if (!isAiming) { isAiming = true; aimStartTime = SDL_GetTicks(); }
+            if (distance <= ENEMY_ATTACK_RANGE && GameClock::Now() > lastFireTime + fireRate) {
+                if (!isAiming) { isAiming = true; aimStartTime = GameClock::Now(); }
             }
 
             if (distance > ENEMY_IDEAL_MAX) moveDir = aimDir;
             else if (distance < ENEMY_IDEAL_MIN) moveDir = aimDir * -1.0f;
             else {
-                if (SDL_GetTicks() > strafeSwitchTime) {
+                if (GameClock::Now() > strafeSwitchTime) {
                     strafeSign *= -1;
-                    strafeSwitchTime = SDL_GetTicks() + 800 + rand() % 800;
+                    strafeSwitchTime = GameClock::Now() + 800 + rand() % 800;
                 }
                 Vector2D strafeDir = Vector2D(aimDir.y, -aimDir.x) * (float)strafeSign;
 
@@ -216,10 +211,12 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
         else {
             isAiming = false;
 
-            if (SDL_GetTicks() > stateTimer + 500) {
+            // 시야가 막히면 0.5초 간격으로 경로를 다시 탐색
+            if (GameClock::Now() > stateTimer + 500) {
                 std::vector<Vector2D> newPath = levelMap->FindPath(centerPos, playerPos);
                 if (!newPath.empty()) {
                     currentPath = newPath;
+                    // FindPath는 목표부터 반환하므로 시작점부터 따라가도록 순서 반전
                     std::reverse(currentPath.begin(), currentPath.end());
                     pathIndex = 0;
 
@@ -227,7 +224,7 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
                         pathIndex = 1;
                     }
                 }
-                stateTimer = SDL_GetTicks();
+                stateTimer = GameClock::Now();
             }
 
             if (!currentPath.empty() && pathIndex < (int)currentPath.size()) {
@@ -250,7 +247,7 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
         Vector2D checkPos = centerPos + (moveDir * probeDist);
 
         if (levelMap && levelMap->IsWallAt(checkPos.x, checkPos.y)) {
-            if (SDL_GetTicks() > wallAvoidLockUntil) {
+            if (GameClock::Now() > wallAvoidLockUntil) {
                 Vector2D avoidRight(moveDir.y, -moveDir.x);
                 Vector2D avoidLeft(-moveDir.y, moveDir.x);
 
@@ -269,7 +266,8 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
                     float dotRight = (avoidRight.x * targetDir.x) + (avoidRight.y * targetDir.y);
                     wallAvoidSign = (dotRight > 0) ? 1 : -1;
                 }
-                wallAvoidLockUntil = SDL_GetTicks() + 200;
+                // 모서리에서 좌우 우회를 반복하지 않도록 선택 방향을 200ms 유지
+                wallAvoidLockUntil = GameClock::Now() + 200;
             }
 
             Vector2D avoidance = (wallAvoidSign == 1) ? Vector2D(moveDir.y, -moveDir.x) : Vector2D(-moveDir.y, moveDir.x);
@@ -277,14 +275,15 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
         }
     }
 
+    // 시야를 유지한 채 0.5초간 멈춰 조준한 뒤 발사
     if (isAiming && hasLOS && isAgro) {
         velocity = { 0, 0 };
         isMoving = false;
 
-        if (SDL_GetTicks() > aimStartTime + 500) {
+        if (GameClock::Now() > aimStartTime + 500) {
             if (equippedGun) {
                 bullets.push_back(new Bullet(pRenderer, centerPos.x, centerPos.y, aimDir, equippedGun->GetProfile()));
-                lastFireTime = SDL_GetTicks();
+                lastFireTime = GameClock::Now();
             }
             isAiming = false;
         }
@@ -301,7 +300,7 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
     Vector2D faceDir = (!isAgro && isMoving) ? moveDir : aimDir;
     if (faceDir.Length() == 0) faceDir = { 0, 1 };
 
-    // ★ 버그 수정 2: 비선공 상태일 때는 총구가 플레이어 쪽(aimDir)이 아닌 자신이 이동/바라보는 방향(faceDir)을 향하도록 설정
+    // 비전투 이동 중에는 총구도 이동 방향을 향하도록 보정
     aimDir = faceDir;
 
     double angle = atan2(faceDir.y, faceDir.x) * (180.0 / M_PI);
@@ -318,9 +317,6 @@ void Enemy::ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, f
 
     animDelay = isMoving ? (isAgro ? 130 : 200) : 450;
 }
-// -------------------------------------------------------------
-// 애니메이션 및 렌더링 등 기타 메서드는 변경 없음
-// -------------------------------------------------------------
 void Enemy::UpdateDeathAnimation() {
     velocity = { 0, 0 };
     targetAnim = &dieFrames;
@@ -331,15 +327,15 @@ void Enemy::UpdateDeathAnimation() {
         currentFrame = 0;
     }
 
-    if (SDL_GetTicks() > frameTimer + animDelay) {
+    if (GameClock::Now() > frameTimer + animDelay) {
         if (currentFrame < currentAnim->size() - 1) {
             currentFrame++;
         }
         else if (deathStartTime == 0) {
-            deathStartTime = SDL_GetTicks();
+            deathStartTime = GameClock::Now();
         }
         srcRect = (*currentAnim)[currentFrame];
-        frameTimer = SDL_GetTicks();
+        frameTimer = GameClock::Now();
     }
 
     if (isFalling) {
@@ -350,7 +346,7 @@ void Enemy::UpdateDeathAnimation() {
         if (deathScale <= 0.0f) isFullyDead = true;
     }
     else {
-        if (deathStartTime != 0 && SDL_GetTicks() > deathStartTime + 2000) {
+        if (deathStartTime != 0 && GameClock::Now() > deathStartTime + 2000) {
             isFullyDead = true;
         }
     }
@@ -358,10 +354,10 @@ void Enemy::UpdateDeathAnimation() {
 
 void Enemy::UpdateAnimation(int delay) {
     if (currentAnim != targetAnim) { currentAnim = targetAnim; currentFrame = 0; }
-    if (currentAnim->size() > 0 && SDL_GetTicks() > frameTimer + delay) {
+    if (currentAnim->size() > 0 && GameClock::Now() > frameTimer + delay) {
         currentFrame = (currentFrame + 1) % currentAnim->size();
         srcRect = (*currentAnim)[currentFrame];
-        frameTimer = SDL_GetTicks();
+        frameTimer = GameClock::Now();
     }
 }
 
@@ -398,7 +394,7 @@ void Enemy::ApplyKnockback(Vector2D dir, float force) {
     if (isDying || isFalling || isFullyDead) return;
 
     isHit = true;
-    hitStartTime = SDL_GetTicks();
+    hitStartTime = GameClock::Now();
     knockbackVelocity = dir * force; // 강제로 밀려나는 힘 적용
 }
 void Enemy::Render(SDL_Renderer* ren) {
@@ -418,9 +414,7 @@ void Enemy::Render(SDL_Renderer* ren) {
         SDL_SetTextureAlphaMod(this->objTexture, (Uint8)(255 * deathScale));
     }
 
-    // =========================================================
-    // ★ [그림자 추가] 적 발 밑 타원 그림자
-    // =========================================================
+    // 적 발밑의 타원 그림자
     int shadowCX = destRect.x - Game::camera.x + (destRect.w / 2);
     int shadowCY = destRect.y - Game::camera.y + destRect.h;
 
@@ -438,7 +432,6 @@ void Enemy::Render(SDL_Renderer* ren) {
         }
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
     }
-    // =========================================================
 
     // 렌더링 시점에만 카메라 오프셋 반영
     renderRect.x -= Game::camera.x;
@@ -458,7 +451,7 @@ void Enemy::TakeDamage(double damage, Vector2D bulletDir) {
     hp -= damage;
     isAgro = true;
     if (hp > 0) {
-        isHit = true; hitStartTime = SDL_GetTicks();
+        isHit = true; hitStartTime = GameClock::Now();
         knockbackVelocity = bulletDir.Normalized() * KNOCKBACK_FORCE;
     }
     else {
@@ -466,6 +459,6 @@ void Enemy::TakeDamage(double damage, Vector2D bulletDir) {
         isHit = false;
         currentAnim = &dieFrames;
         currentFrame = 0;
-        frameTimer = SDL_GetTicks();
+        frameTimer = GameClock::Now();
     }
 }

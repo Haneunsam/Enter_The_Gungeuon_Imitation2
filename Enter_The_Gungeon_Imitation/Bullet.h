@@ -16,13 +16,11 @@ public:
     void Render(SDL_Renderer* ren);
 
     bool IsDead() const { return dead; }
-    // 부모의 GetWorldCenter를 사용하도록 수정하거나 유지
+    // 탄환 좌상단의 월드 좌표 반환
     Vector2D GetPosition() const { return position; }
     void Destroy() { dead = true; }
 
-    // ===================================================
-    // ★ 특수 효과 및 관통 로직 변수
-    // ===================================================
+    // 충돌 처리에 사용하는 특수 효과와 타격 이력
     bool canPierce;
     bool isExplosive;
     float explosionRadius;

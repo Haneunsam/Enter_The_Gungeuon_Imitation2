@@ -1,3 +1,4 @@
+#include "GameClock.h"
 #include "Define.h"
 #include "Game.h"
 #include "InputManager.h"
@@ -15,6 +16,7 @@ Game::Game()
 Game::~Game() {}
 
 void Game::init(const char* title, int xpos, int ypos, int width, int height, bool fullscreen) {
+    GameClock::Reset();
     SDL_SetMainReady();
     int flags = fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
 
@@ -43,7 +45,7 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
         std::cerr << "Font initialization failed: " << TTF_GetError() << '\n';
     }
     else {
-        // Prefer a bundled font; use the Windows installation only as a fallback.
+        // 프로젝트 내 폰트를 우선 사용하고, 없으면 Windows 기본 폰트로 대체
         const char* fontPaths[] = { "assets/fonts/main.ttf", "fonts/main.ttf", "main.ttf" };
         for (const char* path : fontPaths) {
             mainFont = TTF_OpenFont(path, 24);
@@ -59,10 +61,10 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
     }
     isRunning = true;
 
-    // ★ 초기 상태를 메인 메뉴로 설정합니다.
+    // 초기 화면은 메인 메뉴
     currentState = GameState::MENU;
 
-    // ★ 메인 메뉴 배경 이미지 로드 (프로젝트 폴더에 MenuBackground.png 가 있으면 띄웁니다)
+    // 작업 디렉터리의 maintitle.png를 메뉴 배경으로 로드
     SDL_Surface* bgSurface = IMG_Load("maintitle.png");
     if (bgSurface) {
         menuBackgroundTexture = SDL_CreateTextureFromSurface(renderer, bgSurface);
@@ -70,7 +72,7 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
         std::cout << "메인 화면 배경 로드 성공!" << std::endl;
     }
     else {
-        // ★ 추가: 왜 로드에 실패했는지 콘솔창에 빨간 글씨로 띄워줍니다.
+        // 이미지 로드 실패 원인을 콘솔에 출력
         std::cout << "maintitle.png 로드 실패! 파일 이름이나 위치를 확인하세요: " << IMG_GetError() << std::endl;
     }
 
@@ -86,11 +88,12 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
     currentStage = 0;
     isPortalActive = false;
 
-    lastTime = SDL_GetTicks();
+    lastTime = GameClock::Now();
 }
 
-// ★ 새 게임을 시작하거나 재시작할 때 모든 것을 초기화하는 함수
+// 새 게임을 시작하거나 재시작할 때 모든 것을 초기화하는 함수
 void Game::ResetGame() {
+    GameClock::Reset();
     currentStage = 0;
     isPortalActive = false;
     portalRect = {};
@@ -98,17 +101,17 @@ void Game::ResetGame() {
     currentBlankRadius = 0.0f;
     blankCenterPos = {};
     camera = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-    // 1. 기존 데이터 정리 (메모리 누수 방지)
+    // 기존 데이터 정리 (메모리 누수 방지)
     if (player) { delete player; player = nullptr; }
     for (auto e : enemies) { delete e; }
     enemies.clear();
     if (gameMap) { delete gameMap; gameMap = nullptr; }
     if (boss) { delete boss; boss = nullptr; }
 
-    // 2. 맵 새로 생성
+    // 맵 새로 생성
     gameMap = new Map(renderer);
 
-    // 3. 플레이어 안전 스폰 (벽이나 구덩이가 아닌 곳)
+    // 플레이어 안전 스폰 (벽이나 구덩이가 아닌 곳)
     float startX, startY;
     bool isSafe = false;
     while (!isSafe) {
@@ -121,10 +124,8 @@ void Game::ResetGame() {
     player = new Player("The Robot.png", renderer, startX, startY);
     player->SetMap(gameMap);
 
-    // =========================================================
-    // ★ 4. 적 스폰 (7 ~ 10 마리 랜덤 생성)
-    // =========================================================
-    int numEnemies = 7 + (rand() % 4); // 7 더하기 (0~3) = 7, 8, 9, 10
+    // 시작 방의 적 생성 (현재 1마리)
+    int numEnemies = 1;
 
     for (int i = 0; i < numEnemies; ++i) {
         float randX, randY, distToPlayer;
@@ -151,7 +152,7 @@ void Game::ResetGame() {
         delete item;
     }
     items.clear();
-    lastTime = SDL_GetTicks();
+    lastTime = GameClock::Now();
 }
 
 void Game::handleEvents() {
@@ -159,20 +160,25 @@ void Game::handleEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) isRunning = false;
+        if (event.type == SDL_KEYDOWN && event.key.repeat == 0
+            && event.key.keysym.scancode == SDL_SCANCODE_GRAVE
+            && currentState == GameState::PLAYING) {
+            GameClock::SetPaused(!GameClock::IsPaused());
+        }
     }
 
-    // ★ 상태에 따른 키보드 입력 처리
+    // 상태에 따른 키보드 입력 처리
     if (currentState == GameState::MENU) {
         if (InputManager::GetInstance()->GetKeyPressed(SDL_SCANCODE_RETURN)) {
             ResetGame();
             currentState = GameState::PLAYING;
         }
-        // ★ 메인 메뉴 나가기 (ESC 키)
+        // 메인 메뉴 나가기 (ESC 키)
         if (InputManager::GetInstance()->GetKeyPressed(SDL_SCANCODE_ESCAPE)) {
             isRunning = false;
         }
     }
-    // ★ 게임오버나 엔딩 상태일 때 엔터 누르면 메뉴로
+    // 게임오버나 엔딩 상태일 때 엔터 누르면 메뉴로
     else if (currentState == GameState::GAMEOVER || currentState == GameState::ENDING) {
         if (InputManager::GetInstance()->GetKeyPressed(SDL_SCANCODE_RETURN)) {
             currentState = GameState::MENU;
@@ -181,14 +187,16 @@ void Game::handleEvents() {
 }
 
 void Game::update() {
-    Uint32 currentTime = SDL_GetTicks();
+    Uint32 currentTime = GameClock::Now();
     float deltaTime = (currentTime - lastTime) / 1000.0f;
     lastTime = currentTime;
 
-    // ★ PLAYING 상태일 때만 게임의 물리와 AI가 돌아갑니다.
+    if (GameClock::IsPaused()) return;
+
+    // 플레이 상태에서만 물리와 AI 갱신
     if (currentState == GameState::PLAYING) {
 
-        // 1. 플레이어 업데이트 및 카메라 추적
+        // 플레이어 업데이트 및 카메라 추적
         if (player) {
             player->Update(deltaTime);
             Game::camera.x = static_cast<int>(player->position.x + (player->width * GLOBAL_SCALE) / 2 - (Game::camera.w / 2));
@@ -201,7 +209,7 @@ void Game::update() {
         if (Game::camera.x > ROOM_WIDTH - Game::camera.w) Game::camera.x = ROOM_WIDTH - Game::camera.w;
         if (Game::camera.y > ROOM_HEIGHT - Game::camera.h) Game::camera.y = ROOM_HEIGHT - Game::camera.h;
 
-        // 2. 적 & 보스 AI 업데이트
+        // 적 & 보스 AI 업데이트
         if (player) {
             for (auto e : enemies) {
                 e->Update(deltaTime, player->GetWorldCenter(), enemies);
@@ -211,14 +219,14 @@ void Game::update() {
             boss->Update(deltaTime, player->GetWorldCenter(), enemies);
         }
 
-        // Resolve blanks after enemy updates and before incoming-bullet collisions.
+        // 이번 프레임에 새로 발사된 탄환도 제거하도록 적 갱신 후, 피격 판정 전에 공포탄 처리
         if (player && player->ConsumeBlankSignal()) {
-            // 1. 공포탄 이펙트 초기화
+            // 공포탄 이펙트 초기화
             isBlankEffectActive = true;
             currentBlankRadius = 0.0f;
             blankCenterPos = player->GetWorldCenter(); // 플레이어 위치에서 터짐
 
-            // 2. 적 총알 모두 제거
+            // 적 총알 모두 제거
             for (Enemy* enemy : enemies) {
                 for (auto b : enemy->GetBullets()) { delete b; }
                 enemy->GetBullets().clear();
@@ -228,7 +236,7 @@ void Game::update() {
                 boss->GetBullets().clear();
             }
 
-            // 3. 범위 안의 적 넉백 처리
+            // 범위 안의 적 넉백 처리
             for (Enemy* e : enemies) {
                 if (!e->IsAlive() || e->IsFalling()) continue;
 
@@ -244,10 +252,10 @@ void Game::update() {
             }
         }
 
-        // 3. 충돌 및 이벤트 처리
+        // 충돌 및 이벤트 처리
         HandleCollisions(deltaTime);
 
-        // 4. 아이템 업데이트 (애니메이션 등)
+        // 아이템 업데이트 (애니메이션 등)
         for (auto it = items.begin(); it != items.end(); ) {
             (*it)->Update(deltaTime, player);
             if ((*it)->IsCollected()) {
@@ -259,7 +267,7 @@ void Game::update() {
             }
         }
 
-        // 5. 시체 청소 (적 & 보스)
+        // 사망 연출과 잔여 탄환 처리가 끝난 일반 적 제거
         for (auto it = enemies.begin(); it != enemies.end(); ) {
             if ((*it)->IsDead()) {
                 delete* it;
@@ -270,7 +278,7 @@ void Game::update() {
             }
         }
 
-        // 보스 사망 체크 및 쫄몹 전멸
+        // 보스 사망 시 남은 일반 적에 치명 피해 적용
         if (boss) {
             if (boss->IsDead()) {
                 for (auto e : enemies) {
@@ -279,7 +287,7 @@ void Game::update() {
             }
 
             if (boss->IsFullyDead()) {
-                // ★ 핵심: 보스가 완전히 죽은 자리에 엔딩용 포탈 생성
+                // 사망 애니메이션이 끝난 보스 위치에 엔딩 포탈 생성
                 portalRect = { (int)boss->GetWorldCenter().x - 32, (int)boss->GetWorldCenter().y - 32, 64, 64 };
                 isPortalActive = true;
 
@@ -289,7 +297,7 @@ void Game::update() {
             }
         }
 
-        // 6. 플레이어 사망 체크
+        // 플레이어 사망 체크
         if (player && player->GetHP() <= 0) {
             currentState = GameState::GAMEOVER;
         }
@@ -302,22 +310,20 @@ void Game::update() {
             }
         }
 
-    } // <--- PLAYING 블록 끝
+    }
 }
 
-// =========================================================================
-// ★ 밖으로 빼낸 충돌 전담 함수 구현부 (Game.cpp 맨 아래쪽에 추가하세요)
-// =========================================================================
 void Game::HandleCollisions(float deltaTime) {
     if (!player) return;
 
-    // [1] 플레이어 총알 -> 적 피격 (관통 및 폭발)
+    // 플레이어 총알 -> 적 피격 (관통 및 폭발)
     for (auto b : player->GetBullets()) {
         if (b->IsDead()) continue;
         for (auto e : enemies) {
             if (e->IsAlive() && CheckCollision(b, e)) {
                 if (b->canPierce) {
                     if (std::find(b->hitEnemies.begin(), b->hitEnemies.end(), e) != b->hitEnemies.end()) continue;
+                    // 관통탄 하나가 같은 적에 여러 프레임 연속 피해를 주지 않도록 기록
                     b->hitEnemies.push_back(e);
                 }
 
@@ -347,7 +353,7 @@ void Game::HandleCollisions(float deltaTime) {
         }
     }
     
-    // [2] 적 총알 -> 플레이어 피격
+    // 적 총알 -> 플레이어 피격
     for (auto e : enemies) {
         // 적 총알 검사 (구르고 있지 않을 때만)
         if (!player->IsRolling()) {
@@ -359,9 +365,7 @@ void Game::HandleCollisions(float deltaTime) {
             }
         }
 
-        // =========================================================
-        // ★ 적 몸통 박치기 검사 (항상 검사하되, 구르기 여부로 분기)
-        // =========================================================
+        // 살아 있는 적과의 몸통 충돌: 구르면 반사, 일반 이동이면 피격
         if (e->IsAlive() && CheckCollision(player, e)) {
             if (player->IsRolling()) {
                 // 플레이어가 구르는 중 -> 적을 타격하고 플레이어는 뒤로 튕겨남
@@ -369,7 +373,7 @@ void Game::HandleCollisions(float deltaTime) {
                 e->TakeDamage(1.0, toEnemy);
 
                 Vector2D bounceDir = toEnemy * -1.0f;
-                player->BounceDuringRoll(bounceDir); // 플레이어 바운스!
+                player->BounceDuringRoll(bounceDir);
             }
             else {
                 // 플레이어가 구르는 중이 아님 -> 플레이어가 데미지를 입음
@@ -378,14 +382,15 @@ void Game::HandleCollisions(float deltaTime) {
         }
     }
 
-    // [3] 보스 충돌 로직
+    // 보스 충돌 로직
     if (boss && !boss->IsDead()) {
-        // --- 플레이어 총알 -> 보스 피격 로직 ---
+        // 플레이어 총알 -> 보스 피격 로직
         for (auto b : player->GetBullets()) {
             if (b->IsDead()) continue;
             if (CheckCollision(b, boss)) {
                 if (b->canPierce) {
                     if (b->hasHitBoss) continue;
+                    // 관통탄의 보스 직접 피해도 탄환당 한 번으로 제한
                     b->hasHitBoss = true;
                 }
 
@@ -407,7 +412,7 @@ void Game::HandleCollisions(float deltaTime) {
             }
         }
 
-        // --- 보스 총알 -> 플레이어 피격 (구르지 않을 때만) ---
+        // 보스 총알 -> 플레이어 피격 (구르지 않을 때만)
         if (!player->IsRolling()) {
             for (auto b : boss->GetBullets()) {
                 if (!b->IsDead() && CheckCollision(b, player)) {
@@ -417,9 +422,7 @@ void Game::HandleCollisions(float deltaTime) {
             }
         }
 
-        // =========================================================
-         // ★ 보스 몸통 박치기 및 구르기 타격 로직 (완벽 분리)
-         // =========================================================
+        // 보스 몸통 충돌과 구르기 반사 처리
         if (CheckCollision(player, boss)) {
             if (player->IsRolling()) {
                 Vector2D toBoss = boss->GetWorldCenter() - player->GetWorldCenter();
@@ -427,7 +430,7 @@ void Game::HandleCollisions(float deltaTime) {
 
                 // 유효한 바운스 1회가 발생하여 플레이어가 뒤로 튕겨날 때
                 if (player->BounceDuringRoll(bounceDir)) {
-                    // ★ 수정: 보스 체력(2000)을 고려해 데미지를 50으로 뻥튀기!
+                    // 새 반사가 발생한 경우에만 구르기 피해 50 적용
                     boss->TakeDamage(50.0);
                     std::cout << "★ 쿵! 구르기로 보스 타격 성공! (데미지 50)" << std::endl;
                 }
@@ -439,7 +442,7 @@ void Game::HandleCollisions(float deltaTime) {
         }
     }
 
-    // [4] 포탈 생성 및 상호작용
+    // 포탈 생성 및 상호작용
     if (currentStage == 0 && enemies.empty() && !isPortalActive) {
         isPortalActive = true;
         portalRect = { ROOM_WIDTH / 2 - 32, ROOM_HEIGHT / 2 - 32, 64, 64 };
@@ -451,14 +454,14 @@ void Game::HandleCollisions(float deltaTime) {
             if (currentStage == 0) EnterRewardRoom();
             else if (currentStage == 1) EnterBossRoom();
             else if (currentStage == 2) {
-                // ★ 보스방(Stage 2)에서 포탈을 타면 엔딩으로!
+                // 보스방 포탈은 엔딩으로 연결
                 currentState = GameState::ENDING;
                 isPortalActive = false;
             }
         }
     }
 
-    // [5] 아이템 상호작용 (가장 가까운 아이템 포커싱)
+    // 아이템 상호작용 (가장 가까운 아이템 포커싱)
     Item* closestItem = nullptr;
     float minInteractionDist = 60.0f;
     for (auto item : items) {
@@ -477,7 +480,7 @@ void Game::render() {
     SDL_SetRenderDrawColor(renderer, 29, 28, 43, 255);
     SDL_RenderClear(renderer);
 
-    // ★ 상태에 따라 화면을 다르게 그립니다.
+    // 게임 상태별 화면 렌더링
     if (currentState == GameState::MENU) {
         if (menuBackgroundTexture) {
             SDL_RenderCopy(renderer, menuBackgroundTexture, NULL, NULL);
@@ -495,7 +498,7 @@ void Game::render() {
     if (currentState == GameState::PLAYING || currentState == GameState::GAMEOVER || currentState == GameState::ENDING) {
         if (gameMap) gameMap->DrawMap();
 
-        // ★ 1. 포탈 그리기 (카메라 좌표 적용)
+        // 포탈 그리기 (카메라 좌표 적용)
         if (isPortalActive) {
             SDL_Rect renderPortal = {
                 portalRect.x - Game::camera.x,
@@ -507,7 +510,7 @@ void Game::render() {
             SDL_RenderFillRect(renderer, &renderPortal);
         }
 
-        // ★ 2. 바닥에 떨어진 아이템 그리기
+        // 바닥에 떨어진 아이템 그리기
         for (auto item : items) {
             item->Render(renderer);
         }
@@ -516,9 +519,7 @@ void Game::render() {
         if (boss) boss->Render(renderer);
         if (player) player->Render(renderer);
 
-        // =========================================================
-        // ★ 공포탄 (Blank) 파동 이펙트 렌더링
-        // =========================================================
+        // 공포탄 (Blank) 파동 이펙트 렌더링
         if (isBlankEffectActive) {
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
@@ -533,13 +534,13 @@ void Game::render() {
             int cy = (int)blankCenterPos.y - camera.y;
             int r = (int)currentBlankRadius;
 
-            // 선 두께를 주기 위해 반지름을 약간씩 줄이며 여러 겹의 원을 그립니다.
+            // 반지름을 1픽셀씩 줄인 원을 겹쳐 파동 두께 표현
             int thickness = 10; // 파동의 두께
             for (int w = 0; w < thickness; ++w) {
                 int currentR = r - w;
                 if (currentR <= 0) break;
 
-                // 삼각함수를 이용해 원형으로 점을 찍습니다 (각도를 1도씩 증가)
+                // 각도를 1도씩 증가시키며 원 둘레에 점 표시
                 for (int i = 0; i < 360; i += 1) {
                     float rad = static_cast<float>(i * (M_PI / 180.0));
                     SDL_RenderDrawPoint(renderer, cx + (int)(cos(rad) * currentR), cy + (int)(sin(rad) * currentR));
@@ -555,40 +556,36 @@ void Game::render() {
             player->RenderUI(renderer, mainFont);
         }
 
-        // =========================================================
-        // ★ 보스 체력바 UI 그리기
-        // =========================================================
+        // 보스 체력바 UI 그리기
         if (boss && !boss->IsDead()) {
             int barWidth = WINDOW_WIDTH - 200; // 양옆 100픽셀씩 여백
             int barHeight = 24;                // 체력바 두께
             int barX = 100;                    // 시작 X 좌표
             int barY = WINDOW_HEIGHT - 60;     // 화면 맨 아래쪽 배치
 
-            // 1. 까만색 테두리
+            // 까만색 테두리
             SDL_Rect borderRect = { barX - 4, barY - 4, barWidth + 8, barHeight + 8 };
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderFillRect(renderer, &borderRect);
 
-            // 2. 어두운 빨간색 배경 (깎인 체력 부분)
+            // 어두운 빨간색 배경 (깎인 체력 부분)
             SDL_Rect bgRect = { barX, barY, barWidth, barHeight };
             SDL_SetRenderDrawColor(renderer, 60, 10, 10, 255);
             SDL_RenderFillRect(renderer, &bgRect);
 
-            // 3. 밝은 빨간색 현재 체력 바
+            // 밝은 빨간색 현재 체력 바
             float hpRatio = (float)boss->GetHP() / boss->GetMaxHP();
             if (hpRatio < 0) hpRatio = 0.0f; // 음수 방지
             SDL_Rect fgRect = { barX, barY, (int)(barWidth * hpRatio), barHeight };
             SDL_SetRenderDrawColor(renderer, 220, 20, 20, 255);
             SDL_RenderFillRect(renderer, &fgRect);
 
-            // 4. 보스 이름 텍스트 (체력바 바로 위에 중앙 정렬)
+            // 보스 이름 텍스트 (체력바 바로 위에 중앙 정렬)
             RenderTextCentered("BOSS", WINDOW_WIDTH / 2, barY - 20, { 255, 255, 255, 255 });
         }
 
 
-        // =========================================================
-        // ★ 게임 오버 / 엔딩 화면 오버레이 렌더링
-        // =========================================================
+        // 게임 오버 / 엔딩 화면 오버레이 렌더링
         if (currentState == GameState::GAMEOVER) {
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(renderer, 100, 0, 0, 150); // 반투명 빨간색
@@ -612,7 +609,7 @@ void Game::render() {
     SDL_RenderPresent(renderer);
 }
 
-// 화면 중앙에 글씨를 예쁘게 찍어주는 헬퍼 함수
+// 주어진 화면 좌표 (x, y)를 중심으로 텍스트 정렬
 void Game::RenderTextCentered(const std::string& text, int x, int y, SDL_Color color) {
     if (!mainFont) return;
 
@@ -644,6 +641,7 @@ void Game::clean() {
     uiTexture = nullptr;
     SDL_DestroyTexture(menuBackgroundTexture);
     menuBackgroundTexture = nullptr;
+    // 공유 텍스처는 모든 게임 객체보다 오래, SDL 렌더러보다 짧게 유지
     TextureManager::Clear(renderer);
     if (mainFont) TTF_CloseFont(mainFont);
     mainFont = nullptr;
@@ -659,6 +657,7 @@ void Game::clean() {
 bool Game::CheckCollision(GameObject* a, GameObject* b) {
     if (!a || !b) return false;
 
+    // 카메라와 무관한 월드 좌표에서 배율을 적용한 사각형끼리 충돌 판정
     SDL_Rect recA = {
         (int)a->position.x,
         (int)a->position.y,
@@ -682,22 +681,22 @@ bool Game::CheckCollision(GameObject* a, GameObject* b) {
 void Game::EnterRewardRoom() {
     currentStage = 1;
 
-    // ★ 핵심 수정: 보스방으로 갈 수 있게 포탈을 다시 켜두고 위치를 위쪽으로 옮깁니다!
+    // 보상방 상단에 보스방으로 이어지는 포탈 활성화
     isPortalActive = true;
     portalRect = { ROOM_WIDTH / 2 - 32, 100, 64, 64 };
 
-    // 1. 맵 배열을 보상방 데이터로 덮어씌웁니다!
+    // 보상방 프리셋 로드
     if (gameMap) {
         gameMap->LoadRewardRoom();
     }
 
-    // 2. 플레이어를 뚫려있는 입구(아래쪽)로 순간이동
+    // 플레이어를 뚫려있는 입구(아래쪽)로 순간이동
     player->position.x = ROOM_WIDTH / 2.0f;
     player->position.y = ROOM_HEIGHT - 100.0f;
     
-    //자동으로 공포탄 하나 추가
+    // 자동으로 공포탄 하나 추가
     player->AddBlank(1);
-    // 3. 아이템 3개 스폰 (탄약, 온전한 하트, 반쪽 하트)
+    // 아이템 3개 스폰 (탄약, 온전한 하트, 반쪽 하트)
     if (uiTexture) {
         items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f - 100.0f, ROOM_HEIGHT / 2.0f, ItemType::AMMO));
         items.push_back(new Item(uiTexture, ROOM_WIDTH / 2.0f, ROOM_HEIGHT / 2.0f, ItemType::FULL_HEART));
@@ -705,12 +704,12 @@ void Game::EnterRewardRoom() {
     }
 }
 
-// ★ 추가: 보스방 진입 함수
+// 보스방 진입 시 남은 아이템을 정리하고 보스 생성
 void Game::EnterBossRoom() {
     currentStage = 2; // 스테이지 2 (보스전)
-    isPortalActive = false; // 이제 포탈 닫기
+    isPortalActive = false; // 보스 처치 후 포탈을 다시 활성화
 
-    if (gameMap) gameMap->LoadBossRoom(); // Map.h에 추가하신 프리셋 로드
+    if (gameMap) gameMap->LoadBossRoom();
 
     player->position.x = ROOM_WIDTH / 2.0f;
     player->position.y = ROOM_HEIGHT - 100.0f;
@@ -719,7 +718,7 @@ void Game::EnterBossRoom() {
     for (auto item : items) delete item;
     items.clear();
 
-    // ★ 보스 스폰! (방 정중앙)
+    // 방 중앙에 보스 생성
     boss = new Boss("Bosses - Shades.png", renderer, ROOM_WIDTH / 2.0f - 14, ROOM_HEIGHT / 2.0f - 50);
     boss->SetMap(gameMap);
 

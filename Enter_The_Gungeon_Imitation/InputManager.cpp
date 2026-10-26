@@ -10,6 +10,7 @@ InputManager::InputManager() {
 }
 
 void InputManager::Listen() {
+    // SDL이 내부 키 배열을 갱신하기 전에 복사해야 새 키 입력을 구분 가능
     if (keyStates) {
         std::memcpy(prevKeyStates, keyStates, KeyStateBytes);
     }

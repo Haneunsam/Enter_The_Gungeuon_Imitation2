@@ -15,6 +15,7 @@ public:
     void Update(float deltaTime, Vector2D playerPos, const std::vector<Enemy*>& enemies);
     void Render(SDL_Renderer* ren) override;
 
+    // 사망 연출과 남은 탄환이 모두 끝난 뒤 Game에서 객체 제거 가능
     bool IsDead() const { return isFullyDead && bullets.empty(); }
     bool IsAlive() const { return hp > 0; }
     bool IsFalling() const { return isFalling; }
@@ -26,17 +27,13 @@ public:
     void ApplyKnockback(Vector2D dir, float force);
 
 private:
-    // -------------------------------------------------------------
-    // [1. 헬퍼 함수 - 로직 분리]
-    // -------------------------------------------------------------
+    // 헬퍼 함수 - 로직 분리
     void ExecuteAI(float deltaTime, Vector2D playerPos, Vector2D centerPos, float distance);
     void UpdateDeathAnimation();
     void UpdateAnimation(int delay);
     void FinalizePosition(float deltaTime, bool canPassPit = false);
 
-    // -------------------------------------------------------------
-    // [2. 데이터 멤버 - 컴포넌트 및 기본 정보]
-    // -------------------------------------------------------------
+    // 데이터 멤버 - 컴포넌트 및 기본 정보
     Map* levelMap;
     double hp;
     SDL_Renderer* pRenderer;
@@ -47,9 +44,7 @@ private:
     Uint32 lastFireTime;
     int fireRate;
 
-    // -------------------------------------------------------------
-    // [3. 애니메이션 제어 변수]
-    // -------------------------------------------------------------
+    // 애니메이션 제어 변수
     std::vector<SDL_Rect>* targetAnim;
     int animDelay;
     float deathScale = 1.0f;
@@ -62,9 +57,7 @@ private:
 
     Uint32 deathStartTime;
 
-    // -------------------------------------------------------------
-    // [4. 상태 제어 변수 (State Flags)]
-    // -------------------------------------------------------------
+    // 상태 제어 변수 (State Flags)
     bool isHit;
     Uint32 hitStartTime;
     Vector2D knockbackVelocity;
@@ -81,9 +74,7 @@ private:
     bool isAiming;
     uint32_t aimStartTime;
 
-    // -------------------------------------------------------------
-    // [5. AI 및 행동 제어]
-    // -------------------------------------------------------------
+    // AI 및 행동 제어
     enum class AIState { IDLE, WANDER, CHASE, RETREAT, HIT, RECOVER, DYING };
     AIState currentState;
 
@@ -93,8 +84,8 @@ private:
 
     std::vector<Vector2D> currentPath; // 현재 이동 중인 경로
     int pathIndex = 0;                 // 현재 목표로 하는 경로 내의 노드 번호
-    int wallAvoidSign = 0;             // -1: left, +1: right
+    int wallAvoidSign = 0;             // -1: 왼쪽 우회, +1: 오른쪽 우회
     Uint32 wallAvoidLockUntil = 0;     // 우회 방향 고정 해제 시각
-    int strafeSign = 1;                // -1: right strafe, +1: left strafe
+    int strafeSign = 1;                // -1: 오른쪽, +1: 왼쪽 횡이동
     Uint32 strafeSwitchTime = 0;       // 좌/우(상/하) 스트레이프 전환 시각
 };

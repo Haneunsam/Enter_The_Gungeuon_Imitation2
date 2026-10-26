@@ -7,7 +7,6 @@ GameObject::GameObject(const char* texturesheet, SDL_Renderer* ren, float x, flo
     position.y = y;
     velocity.x = 0; velocity.y = 0;
 
-    // 받아온 r, g, b를 TextureManager에게 넘겨줍니다.
     objTexture = TextureManager::LoadTexture(texturesheet, ren, r, g, b);
 
     flip = SDL_FLIP_NONE;
@@ -18,7 +17,7 @@ GameObject::GameObject(const char* texturesheet, SDL_Renderer* ren, float x, flo
 }
 
 GameObject::~GameObject() {
-    // Shared textures belong to TextureManager and outlive individual objects.
+    // 공유 텍스처는 TextureManager가 소유하므로 객체 소멸 시 해제하지 않음.
 }
 
 void GameObject::Update(float deltaTime) {
@@ -26,17 +25,15 @@ void GameObject::Update(float deltaTime) {
 
     destRect.x = (int)position.x;
     destRect.y = (int)position.y;
-    // ★ GLOBAL_SCALE (2.5f) 적용
     destRect.w = static_cast<int>(width * GLOBAL_SCALE);
     destRect.h = static_cast<int>(height * GLOBAL_SCALE);
 }
 
 void GameObject::Render(SDL_Renderer* ren) {
     SDL_Rect renderRect = destRect;
-    // 내가 그려질 위치에서 카메라의 위치만큼 빼줍니다 (오프셋)
+    // 월드 좌표의 destRect를 유지하고 그릴 때만 화면 좌표로 변환
     renderRect.x -= Game::camera.x;
     renderRect.y -= Game::camera.y;
 
-    // destRect가 아니라 renderRect를 그립니다!
     TextureManager::Draw(objTexture, srcRect, renderRect, ren, flip);
 }

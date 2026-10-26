@@ -37,3 +37,9 @@ texture cache sharing and ownership, normal/explosive/piercing collisions,
 blank timing, wall/pit collision geometry, a gameplay render, room progression,
 boss death, ending, replay, and repeated cleanup. Generated validation binaries
 are kept under the ignored `artifacts/` directory.
+
+During gameplay, press the backtick/grave key (below Esc on a typical keyboard)
+to pause or resume for captures. The scene stays unobstructed. Gameplay time,
+including reloads, rolls, bullet lifetime and render animations, freezes while
+paused; the window continues processing events. Repeated keydown events are
+ignored. The regression suite also covers pause/resume and timer preservation.

@@ -22,7 +22,7 @@ SDL_Texture* TextureManager::LoadTexture(const char* fileName, SDL_Renderer* ren
         return nullptr;
     }
 
-    // 이제 하드코딩된 하늘색 대신, 넘겨받은 r, g, b 값을 사용해 투명색을 지정합니다!
+    // 프로필에서 전달한 RGB 색상을 투명색으로 지정
     Uint32 colorkey = SDL_MapRGB(tempSurface->format, r, g, b);
     SDL_SetColorKey(tempSurface, SDL_TRUE, colorkey);
 
@@ -39,7 +39,6 @@ void TextureManager::Clear(SDL_Renderer* ren) {
     textures.erase(it);
 }
 
-// Draw 함수는 기존과 동일하게 둡니다.
 void TextureManager::Draw(SDL_Texture* tex, SDL_Rect src, SDL_Rect dest, SDL_Renderer* ren, SDL_RendererFlip flip) {
     SDL_RenderCopyEx(ren, tex, &src, &dest, 0.0, NULL, flip);
 }

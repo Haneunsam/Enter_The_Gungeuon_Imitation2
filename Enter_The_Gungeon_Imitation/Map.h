@@ -3,7 +3,7 @@
 #include "Vector2D.h"
 #include <SDL.h>
 #include <SDL_image.h>
-#include <vector>   // ★ 추가: std::vector를 사용하기 위해 필요합니다.
+#include <vector>
 
 // A* 길찾기를 위한 노드 구조체
 struct Node {
@@ -26,7 +26,7 @@ public:
     bool HasLineOfSight(Vector2D start, Vector2D end) const;
     bool IsWallAt(float px, float py) const;
 
-    // ★ 추가: 총알은 구덩이를 통과하도록 전용 함수 생성
+    // 탄환 차단 판정: 구덩이는 통과하고 상단 모서리는 벽 띠만 차단
     bool IsBulletBlocked(float px, float py) const;
 
     int GetTileType(int col, int row) const {
@@ -34,7 +34,7 @@ public:
         return mapArray[row][col];
     }
 
-    // ★ 핵심 추가: 이 선언이 없으면 Map.cpp에서 Map::FindPath를 구현할 때 오류가 납니다.
+    // 4방향 A* 경로. 목표에서 시작점 순서의 월드 좌표를 반환하며, 경로가 없으면 빈 벡터 반환.
     std::vector<Vector2D> FindPath(Vector2D startPos, Vector2D targetPos);
 
     void LoadRewardRoom();
@@ -52,5 +52,5 @@ private:
 
     // 타일맵 배열
     int mapArray[ROOM_TILES_H][ROOM_TILES_W];
-    int decorationMap[ROOM_TILES_H][ROOM_TILES_W]; // 0: 없음, 1~4: 깨진 타일 종류
+    int decorationMap[ROOM_TILES_H][ROOM_TILES_W]; // 하위 4비트로 타일의 네 구역별 파편 표시 여부 저장
 };

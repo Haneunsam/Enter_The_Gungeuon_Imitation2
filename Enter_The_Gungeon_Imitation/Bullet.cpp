@@ -1,12 +1,13 @@
-﻿#include "Bullet.h"
+#include "GameClock.h"
+#include "Bullet.h"
 #include "Define.h"
 #include "WeaponConfig.h"
 #include "Game.h"
 #include <cmath>
 
-// 생성자 1: 일반 적용 (고정 스프라이트)
+// 고정 스프라이트와 기본 속도·수명을 사용하는 탄환
 Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Vector2D dir, double dmg)
-    : GameObject(texturesheet, ren, x, y) // 부모 생성자 호출 단순화
+    : GameObject(texturesheet, ren, x, y)
 {
     direction = dir;
     damage = dmg;
@@ -19,7 +20,7 @@ Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Ve
 
     angle = atan2(dir.y, dir.x) * (180.0 / M_PI);
     dead = false;
-    spawnTime = SDL_GetTicks();
+    spawnTime = GameClock::Now();
 
     // 총알 크기 설정
     width = 4;
@@ -28,14 +29,14 @@ Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Ve
     destRect = { static_cast<int>(x), static_cast<int>(y),
         static_cast<int>(width * GLOBAL_SCALE), static_cast<int>(height * GLOBAL_SCALE) };
 
-    // 기본 탄환(프로필 미사용)은 특수효과를 끈다.
+    // 프로필을 사용하지 않는 기본 탄환은 특수 효과 비활성화
     canPierce = false;
     isExplosive = false;
     explosionRadius = 0.0f;
     hasHitBoss = false;
 }
 
-// 생성자 2: 플레이어/보스용 (WeaponProfile 기반)
+// 무기 프로필의 스프라이트·성능·특수 효과를 사용하는 탄환
 Bullet::Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponProfile& p)
     : GameObject(p.bulletTexture, ren, x, y, p.bulletKeyR, p.bulletKeyG, p.bulletKeyB)
 {
@@ -50,7 +51,7 @@ Bullet::Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponPr
 
     angle = atan2(dir.y, dir.x) * (180.0 / M_PI);
     dead = false;
-    spawnTime = SDL_GetTicks();
+    spawnTime = GameClock::Now();
 
     // 프로필에 저장된 크기 및 자르기 영역 적용
     width = p.bulletW;
@@ -70,18 +71,18 @@ void Bullet::Update(float deltaTime) {
     // 부모의 업데이트(위치 계산) 호출
     GameObject::Update(deltaTime);
 
-    // 1. 수명 다함 체크
-    if (SDL_GetTicks() > spawnTime + static_cast<Uint32>(lifeMs)) {
+    // 수명 다함 체크
+    if (GameClock::Now() > spawnTime + static_cast<Uint32>(lifeMs)) {
         dead = true;
     }
 
-    // 2. 화면 밖으로 나감 체크
+    // 방 경계를 벗어난 탄환 제거
     if (position.x < 0 || position.y < 0 ||
         position.x > ROOM_WIDTH || position.y > ROOM_HEIGHT) {
         dead = true;
     }
 
-    // 3. 충돌 박스(destRect) 갱신 - 글로벌 스케일 반영
+    // 충돌 박스(destRect) 갱신 - 글로벌 스케일 반영
     destRect.w = static_cast<int>(width * GLOBAL_SCALE);
     destRect.h = static_cast<int>(height * GLOBAL_SCALE);
 }

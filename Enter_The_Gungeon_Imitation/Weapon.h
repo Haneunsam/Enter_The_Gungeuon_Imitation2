@@ -13,6 +13,7 @@ public:
     double GetDamage() const { return profile.damage; }
     const WeaponProfile& GetProfile() const { return profile; }
 
+    // 발사가 가능하면 탄창 1발 소비 후 true 반환. 빈 탄창이면 장전 시도.
     bool TryConsumeShot();
     void TryBeginReload();
     bool IsReloading() const { return isReloading; }

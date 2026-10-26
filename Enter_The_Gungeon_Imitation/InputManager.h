@@ -21,6 +21,7 @@ public:
     bool GetKeyPressed(SDL_Scancode key);
 
     // 마우스 관련 함수
+    // 화면 좌표 반환. 월드 조준에 사용할 때는 호출자가 카메라 좌표를 더함.
     Vector2D GetMousePosition();
     bool GetMouseButtonDown(int buttonName); // 좌클릭, 우클릭 등
 

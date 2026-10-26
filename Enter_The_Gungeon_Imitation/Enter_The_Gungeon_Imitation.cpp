@@ -1,13 +1,13 @@
 ﻿#define SDL_MAIN_HANDLED
 #include "Game.h"
 #include "Define.h"
-#include <cstdlib> // ★ rand, srand 사용
-#include <ctime>   // ★ time 사용
+#include <cstdlib>
+#include <ctime>
 
 Game* game = nullptr;
 
 int main(int argc, char* args[]) {
-    // 프레임 제한용 변수들 (기존에 쓰시던 구조 그대로 두시면 됩니다)
+    // 프레임당 처리 시간을 SDL 실시간으로 측정해 최대 60FPS로 제한
 
     srand((unsigned int)time(NULL));
     const int FPS = 60;
@@ -17,7 +17,6 @@ int main(int argc, char* args[]) {
 
     game = new Game();
 
-    // ★ 여기서 해상도를 1280 x 720으로 시원하게 키워줍니다! (이름, X좌표, Y좌표, 너비, 높이, 전체화면여부)
     game->init("Enter the Gungeon Clone", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WINDOW_WIDTH, WINDOW_HEIGHT, false);
 
     while (game->running()) {

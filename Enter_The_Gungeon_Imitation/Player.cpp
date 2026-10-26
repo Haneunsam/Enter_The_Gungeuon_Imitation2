@@ -1,4 +1,5 @@
-﻿#include "Define.h"
+#include "GameClock.h"
+#include "Define.h"
 #include "Player.h"
 #include "Map.h"
 #include "InputManager.h"
@@ -17,10 +18,10 @@ Player::Player(const char* texturesheet, SDL_Renderer* ren, float x, float y)
     speed = PLAYER_SPEED;
     isMoving = false;
     currentFrame = 0;
-    frameTimer = SDL_GetTicks();
+    frameTimer = GameClock::Now();
     width = 18; height = 20;
 
-    // ★ 공포탄 초기화 (기본 2개 들고 시작)
+    // 시작 공포탄 2개와 발동 신호 초기화
     blanks = 2;
     blankSignal = false;
     uiTexture = nullptr;
@@ -44,7 +45,7 @@ Player::Player(const char* texturesheet, SDL_Renderer* ren, float x, float y)
 
     currentFacing = Facing::SIDE;
 
-    // 애니메이션 프레임 설정 (기존과 동일)
+    // 방향별 대기·이동·구르기 프레임
     for (int i = 0; i < 4; ++i) idleDownFrames.push_back({ 21 + (i * 18), 38, width, height });
     for (int i = 0; i < 6; ++i) walkDownFrames.push_back({ 21 + (i * 18), 176, width, height });
     for (int i = 0; i < 9; ++i) rollDownFrames.push_back({ 21 + (i * 18), 303, width, height });
@@ -111,37 +112,35 @@ void Player::Update(float deltaTime) {
 
     InputManager* input = InputManager::GetInstance();
 
-    // 0. 입력 처리 (무기 교체 및 장전)
+    // 입력 처리 (무기 교체 및 장전)
     if (input->GetKeyPressed(SDL_SCANCODE_1)) SwitchWeapon(0);
     if (input->GetKeyPressed(SDL_SCANCODE_2)) SwitchWeapon(1);
     if (input->GetKeyPressed(SDL_SCANCODE_3)) SwitchWeapon(2);
     if (input->GetKeyPressed(SDL_SCANCODE_R) && equippedGun) equippedGun->TryBeginReload();
 
-    // =========================================================
-    // ★ 공포탄 사용 로직 (Q 키)
-    // =========================================================
+    // 공포탄 사용 로직 (Q 키)
     if (input->GetKeyPressed(SDL_SCANCODE_Q) && blanks > 0 && !isRolling && !IsDead()) {
         blanks--;
-        blankSignal = true; // Game.cpp에게 총알을 지우라고 신호 보냄
+        blankSignal = true; // Game::update에서 공포탄 효과를 한 번 처리하도록 요청
         std::cout << "공포탄 사용! 남은 개수: " << blanks << std::endl;
 
-        // (선택) 여기에 사운드 재생 코드를 넣으셔도 좋습니다.
     }
 
     if (equippedGun) equippedGun->UpdateReload();
 
+    // 화면의 마우스 위치를 월드 좌표로 바꿔 조준·구르기에 사용
     Vector2D mousePos = input->GetMousePosition();
     mousePos.x += Game::camera.x;
     mousePos.y += Game::camera.y;
 
-    if (isHit && SDL_GetTicks() > hitStartTime + 1500) isHit = false;
+    if (isHit && GameClock::Now() > hitStartTime + 1500) isHit = false;
 
-    // 1. 구르기(Dodge Roll) 발동 로직 (기존 동일)
+    // 구르기 시작: 이동 입력이 없으면 마우스 방향 사용
     if (!isRolling && input->GetMouseButtonDown(SDL_BUTTON_RIGHT)) {
-        if (lastRollEndTime == 0 || SDL_GetTicks() > lastRollEndTime + 200) {
+        if (lastRollEndTime == 0 || GameClock::Now() > lastRollEndTime + 200) {
             isRolling = true;
             isInvincible = true;
-            rollStartTime = SDL_GetTicks();
+            rollStartTime = GameClock::Now();
             currentFrame = 0;
 
             rollDirection = { 0, 0 };
@@ -173,13 +172,13 @@ void Player::Update(float deltaTime) {
         }
     }
 
-    // 2. 이동 및 물리 상태 처리 (기존 동일)
+    // 구르기와 일반 이동 상태 처리
     if (isRolling) {
         velocity = rollDirection * rollSpeed;
-        if (SDL_GetTicks() > rollStartTime + rollDuration) {
+        if (GameClock::Now() > rollStartTime + rollDuration) {
             isRolling = false;
             isInvincible = false;
-            lastRollEndTime = SDL_GetTicks();
+            lastRollEndTime = GameClock::Now();
             if (mousePos.x - GetWorldCenter().x >= 0) flip = SDL_FLIP_NONE;
             else flip = SDL_FLIP_HORIZONTAL;
         }
@@ -201,6 +200,7 @@ void Player::Update(float deltaTime) {
         int row = (int)center.y / TILE_PIXEL;
 
         if (levelMap) {
+            // 구덩이가 아닌 마지막 위치를 저장하고 낙하 시 그 위치로 복귀
             if (levelMap->GetTileType(col, row) != 7) lastSafePos = position;
             else {
                 TakeDamage(1);
@@ -224,7 +224,7 @@ void Player::Update(float deltaTime) {
         else if (angle >= -135.0 && angle < -45.0) { currentFacing = Facing::UP; flip = SDL_FLIP_NONE; }
     }
 
-    // 3. 물리 충돌 및 애니메이션 최종 처리 (기존 동일)
+    // 이동 적용 후 충돌 보정과 애니메이션 갱신
     GameObject::Update(deltaTime);
 
     if (levelMap) levelMap->ResolveEntityWallCollisions(position.x, position.y, width * GLOBAL_SCALE, height * GLOBAL_SCALE, isRolling);
@@ -248,20 +248,20 @@ void Player::Update(float deltaTime) {
     }
 
     int animDelay = isRolling ? 60 : 120;
-    if (currentAnim->size() > 0 && SDL_GetTicks() > frameTimer + animDelay) {
+    if (currentAnim->size() > 0 && GameClock::Now() > frameTimer + animDelay) {
         currentFrame = (currentFrame + 1) % currentAnim->size();
         srcRect = (*currentAnim)[currentFrame];
-        frameTimer = SDL_GetTicks();
+        frameTimer = GameClock::Now();
     }
 
-    // 4. 무기 위치 업데이트 및 사격 (기존 동일)
+    // 충돌 보정이 끝난 위치에서 조준과 발사 처리
     Vector2D finalCenterPos = GetWorldCenter();
     if (equippedGun) equippedGun->UpdatePositionAndAngle(finalCenterPos, mousePos);
 
     if (!isRolling && equippedGun && input->GetMouseButtonDown(SDL_BUTTON_LEFT)) {
         const int rate = equippedGun->GetProfile().fireRateMs;
 
-        if (SDL_GetTicks() > lastFireTime + static_cast<Uint32>(rate)) {
+        if (GameClock::Now() > lastFireTime + static_cast<Uint32>(rate)) {
             if (equippedGun->TryConsumeShot()) {
                 Vector2D shootDir = (mousePos - finalCenterPos).Normalized();
                 float muzzleDist = 25.0f;
@@ -269,7 +269,7 @@ void Player::Update(float deltaTime) {
 
                 Bullet* newBullet = new Bullet(pRenderer, muzzlePos.x, muzzlePos.y, shootDir, equippedGun->GetProfile());
                 bullets.push_back(newBullet);
-                lastFireTime = SDL_GetTicks();
+                lastFireTime = GameClock::Now();
             }
         }
     }
@@ -294,7 +294,7 @@ Vector2D Player::GetWorldCenter() const {
 
 void Player::Render(SDL_Renderer* ren) {
     bool shouldVisible = true;
-    if (isHit && (SDL_GetTicks() / 100) % 2 == 0) shouldVisible = false;
+    if (isHit && (GameClock::Now() / 100) % 2 == 0) shouldVisible = false;
 
     if (shouldVisible) {
         int shadowCX = destRect.x - Game::camera.x + (destRect.w / 2);
@@ -329,15 +329,13 @@ void Player::TakeDamage(int damage) {
     if (hp <= 0) std::cout << "Player GAME OVER!" << std::endl;
     else {
         isHit = true;
-        hitStartTime = SDL_GetTicks();
+        hitStartTime = GameClock::Now();
     }
 }
 
 void Player::RenderUI(SDL_Renderer* ren, TTF_Font* font) {
     if (uiTexture) {
-        // =========================================================
-        // ★ 1. 체력(하트) UI 그리기
-        // =========================================================
+        // 체력(하트) UI 그리기
         for (int i = 0; i < maxHearts; ++i) {
             int uiWidth = 48; int uiHeight = 48;
             SDL_Rect destRect = { 20 + (i * 53), 20, uiWidth, uiHeight };
@@ -358,13 +356,11 @@ void Player::RenderUI(SDL_Renderer* ren, TTF_Font* font) {
             }
         }
 
-        // =========================================================
-        // ★ 2. 공포탄 UI 그리기 (체력바 바로 밑, X축 정렬)
-        // =========================================================
+        // 공포탄 UI 그리기 (체력바 바로 밑, X축 정렬)
         SDL_Rect blankSrc = { 3, 37, 12, 12 }; // Ui.png 에서의 위치
         int blankSize = (int)(12 * 3.5f);      // 화면에 그려질 크기
-        int startX = 20;                       // ★ 하트의 시작 X좌표(20)와 동일하게 맞춤
-        int startY = 75;                       // ★ 하트의 Y(20) + 높이(48) + 여백(7) = 75
+        int startX = 20;                       // 하트의 시작 X좌표(20)와 동일하게 맞춤
+        int startY = 75;                       // 하트의 Y(20) + 높이(48) + 여백(7) = 75
 
         for (int i = 0; i < blanks; ++i) {
             SDL_Rect blankDest = { startX + i * (blankSize + 5), startY, blankSize, blankSize };
@@ -372,9 +368,7 @@ void Player::RenderUI(SDL_Renderer* ren, TTF_Font* font) {
         }
     }
 
-    // =========================================================
-    // ★ 3. 무기 및 총알 텍스트 UI 그리기
-    // =========================================================
+    // 무기 및 총알 텍스트 UI 그리기
     if (!equippedGun) return;
 
     std::string ammoText;
@@ -431,19 +425,18 @@ bool Player::BounceDuringRoll(Vector2D bounceDir) {
     if (isRolling) {
         Vector2D normBounce = bounceDir.Normalized();
 
-        // 현재 구르는 방향과 튕겨나갈 방향의 내적(Dot Product)을 계산합니다.
-        // 내적이 0 이하면 서로 마주보는(반대) 방향이라는 뜻입니다.
-        // 즉, 이미 튕겨나가는 중이 아닐 때만 튕김 처리! (진동 및 통과 버그 방지)
+        // 반사 방향으로 이미 이동 중이면 재반사하지 않아 겹침에 의한 진동 방지
+        // 내적이 0 이하인 경우에만 반사 (수직 방향 포함)
         float dotProduct = (rollDirection.x * normBounce.x) + (rollDirection.y * normBounce.y);
 
         if (dotProduct <= 0.0f) {
             rollDirection = normBounce;
 
-            // ★ 핵심: 적을 통과하지 않도록 위치를 강제로 뒤로 밀어내서 즉시 겹침 해결
+            // 반사 방향으로 1픽셀 이동해 겹침 완화
             position.x += rollDirection.x * 1.0f;
             position.y += rollDirection.y * 1.0f;
 
-            return true; // 성공적으로 타격하고 튕겨남!
+            return true; // 새 반사가 발생했음을 호출자에게 알림
         }
     }
     return false;

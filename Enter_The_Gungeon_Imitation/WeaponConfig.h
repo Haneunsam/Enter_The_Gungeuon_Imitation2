@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include <SDL.h>
 
-// 무기 종류 (기본 1 + 추가 2)
+// 플레이어 무기 3종과 적 전용 무기
 enum class WeaponId {
     Default,
     Rifle,
@@ -16,7 +16,7 @@ struct WeaponProfile {
     const char* gunTexture;
     Uint8 gunKeyR, gunKeyG, gunKeyB;
     SDL_Rect gunSrc;
-    int gunRenderScale; // dest = gunSrc 크기 * scale (기존 Weapon은 *4)
+    int gunRenderScale; // 월드 렌더링 배율 (UI는 별도로 4배 적용)
 
     double damage;
     int fireRateMs;
@@ -24,20 +24,20 @@ struct WeaponProfile {
     int maxReserveAmmo;
     int startingReserve;
     int reloadTimeMs;
+    // 예비 탄약만 무한. 탄창 소모와 장전 시간은 그대로 적용.
     bool infiniteAmmo;
 
-    // ---------------------------------------------------
-    // ★ 장전 애니메이션 관련 추가
-    // ---------------------------------------------------
-    bool hasReloadAnim;        // 스프라이트 장전 모션을 쓸 것인가?
-    int reloadFrameCount;      // 장전 프레임은 몇 장인가?
-    SDL_Rect reloadFrames[10]; // 각 프레임의 좌표 (최대 10장 넉넉하게)
+    // 장전 스프라이트 설정
+    bool hasReloadAnim;        // 장전 스프라이트 사용 여부
+    int reloadFrameCount;      // 유효한 장전 프레임 수
+    SDL_Rect reloadFrames[10]; // 장전 프레임 영역 (최대 10장)
 
     const char* bulletTexture;
     Uint8 bulletKeyR, bulletKeyG, bulletKeyB;
     SDL_Rect bulletSrc;
     int bulletW;
     int bulletH;
+    // 탄환 크기는 GLOBAL_SCALE 적용 전 픽셀, 속도는 초당 월드 이동량
     float bulletSpeed;
     int bulletLifeMs;
 
@@ -54,7 +54,7 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
         { 1, 2, 10, 5 }, 3,
         5.0, 150,
 
-        // ★ 수정: 탄창 16발, 최대 예비 0, 시작 예비 0, 장전 시간 1000ms (1초)
+        // 탄창 크기, 최대·시작 예비 탄약, 장전 시간(ms)
         16, 0, 0, 1000,
         true, // 예비 탄약이 무한이라는 뜻
 
@@ -63,7 +63,7 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
         "weapon.png", 98, 120, 183,
         { 3, 10, 5, 5 }, 10, 10,
        600.0f, 2000,
-        false, false, 0.0f // ★ 기본 무기: 특수능력 없음
+        false, false, 0.0f // 기본 무기: 특수 효과 없음
     };
 
     static const WeaponProfile rifle = {
@@ -74,14 +74,13 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
             30, 120, 90, 2000,
             false,
 
-            // ★ Rifle 무기: 장전 스프라이트 사용 켜기 (예시로 4장의 프레임 좌표를 넣음)
-            // 실제 시트에 맞게 x, y, w, h 값을 수정해서 쓰시면 됩니다!
+            // 라이플 장전 애니메이션 6프레임
             true, 6, { {1, 19, 26, 6}, {29, 15, 26, 10}, {57, 13, 24, 13}, {82, 6, 18, 21},{57, 13, 24, 13} ,{29, 15, 26, 10}, },
 
             "weapon.png", 98, 120, 183,
             { 1, 29, 16, 6 }, 16, 6,
             880.0f, 2500,
-            true, false, 0.0f  // ★ 라이플: 관통 ON
+            true, false, 0.0f  // 라이플: 관통
     };
 
     static const WeaponProfile plasma = {
@@ -97,7 +96,7 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
             "weapon.png", 98, 120, 183,
             { 2, 64, 23, 23 }, 45, 45,
             160.0f, 7000,
-            false, true, 120.0f // ★ 플라즈마: 폭발 ON (반경 120px)
+            false, true, 120.0f // 플라즈마: 폭발 반경 120픽셀
     };
 
     static const WeaponProfile bullet_Kins_Gun = {
@@ -108,13 +107,13 @@ inline const WeaponProfile& GetWeaponProfile(WeaponId id) {
             0, 0, 0, 0,
             true,
 
-            // ★ Bullet_Kins_Gun 무기
+            // 적은 탄창 로직 없이 프로필의 탄환 설정으로 직접 발사
             false, 0, {},
 
             "weapon.png", 98, 120, 183,
             { 2, 111, 6, 6 }, 10, 10,
             600.0f, 2000,
-            false, false, 0.0f // ★ 적 무기: 특수능력 없음
+            false, false, 0.0f // 적 무기: 특수 효과 없음
     };
     
 

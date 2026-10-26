@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Game.h"
+#include "GameClock.h"
 
 struct GameRegressionTests {
     static void Require(bool condition, const char* message) {
@@ -105,13 +106,73 @@ struct GameRegressionTests {
         const int hp = game.player->GetHP();
         game.player->blankSignal = true;
         game.currentState = GameState::PLAYING;
-        game.lastTime = SDL_GetTicks();
+        game.lastTime = GameClock::Now();
         game.update();
         Require(game.player->GetHP() == hp, "Blank must clear incoming bullets before collision damage");
         Require(enemy->GetBullets().empty() && game.boss->GetBullets().empty(), "Blank must clear enemy and boss bullets");
         Require(game.isBlankEffectActive, "Blank must start its visual effect");
         game.render();
         std::cout << "PASS blank timing and gameplay render smoke test\n";
+    }
+
+    static void TestPause(Game& game) {
+        ClearCombat(game);
+        game.currentState = GameState::PLAYING;
+        auto profile = GetWeaponProfile(WeaponId::Default);
+        profile.bulletLifeMs = 150;
+        profile.reloadTimeMs = 150;
+        auto bullet = new Bullet(game.renderer, 600, 500, { 1, 0 }, profile);
+        game.player->GetBullets().push_back(bullet);
+        Weapon reloading(profile, game.renderer);
+        Require(reloading.TryConsumeShot(), "Reload test must consume ammo");
+        reloading.TryBeginReload();
+        game.player->isRolling = true;
+        game.player->rollStartTime = GameClock::Now();
+        game.player->rollDuration = 150;
+        game.player->rollDirection = { 1, 0 };
+        game.lastTime = GameClock::Now();
+
+        const auto pressGrave = [&game](Uint8 repeat) {
+            SDL_Event event{};
+            event.type = SDL_KEYDOWN;
+            event.key.keysym.scancode = SDL_SCANCODE_GRAVE;
+            event.key.repeat = repeat;
+            Require(SDL_PushEvent(&event) == 1, "Pause key event must be queued");
+            game.handleEvents();
+        };
+
+        pressGrave(0);
+        Require(GameClock::IsPaused(), "Grave key must pause gameplay");
+        pressGrave(1);
+        Require(GameClock::IsPaused(), "Key repeat must not toggle pause");
+        const Uint32 frozen = GameClock::Now();
+        const Vector2D before = game.player->position;
+        SDL_Delay(200);
+        game.update();
+        game.render();
+        Require(GameClock::Now() == frozen, "Gameplay clock must freeze during pause");
+        Require(game.player->position.x == before.x && game.player->position.y == before.y
+            && bullet->position.x == 600, "Paused updates must not move actors or bullets");
+
+        pressGrave(0);
+        Require(!GameClock::IsPaused(), "Second grave press must resume gameplay");
+        reloading.UpdateReload();
+        Require(!reloading.TryConsumeShot(), "Pause time must not finish reloads");
+        game.update();
+        Require(game.player->IsRolling(), "Pause time must not finish dodge rolls");
+        Require(game.player->GetBullets().size() == 1 && !bullet->IsDead(),
+            "Pause time must not expire bullets");
+        Require(game.player->position.x - before.x < 30,
+            "Resume must not apply the paused duration as movement delta");
+
+        pressGrave(0);
+        game.ResetGame();
+        Require(!GameClock::IsPaused(), "Restart must clear pause state");
+        game.currentState = GameState::MENU;
+        pressGrave(0);
+        Require(!GameClock::IsPaused(), "Capture pause must only apply during gameplay");
+        game.currentState = GameState::PLAYING;
+        std::cout << "PASS capture pause, repeat suppression and frozen gameplay timers\n";
     }
 
     static void TestProgression(Game& game) {
@@ -129,8 +190,8 @@ struct GameRegressionTests {
         Require(game.currentStage == 2 && game.boss && !game.isPortalActive, "Second portal must start boss battle");
         game.boss->TakeDamage(10000);
         for (int i = 0; i < 12 && game.boss; ++i) {
-            game.boss->frameTimer = SDL_GetTicks() - static_cast<Uint32>(game.boss->animDelay) - 1;
-            game.lastTime = SDL_GetTicks();
+            game.boss->frameTimer = GameClock::Now() - static_cast<Uint32>(game.boss->animDelay) - 1;
+            game.lastTime = GameClock::Now();
             game.update();
         }
         Require(!game.boss && game.isPortalActive, "Boss death must create ending portal");
@@ -180,6 +241,7 @@ struct GameRegressionTests {
         TestBulletAndCache(game);
         TestCollisions(game);
         TestBlank(game);
+        TestPause(game);
         TestMapCollisions(game);
         TestProgression(game);
         game.clean();
