@@ -42,6 +42,7 @@ public:
     void LoadBossRoom();
 
 private:
+    friend struct GameRegressionTests;
     void GatherWallWorldRects(int col, int row, SDL_Rect rects[2], int& count) const;
 
     SDL_Renderer* renderer;

@@ -19,37 +19,43 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Bullet.cpp" />
-    <ClCompile Include="..\Enemy.cpp" />
-    <ClCompile Include="..\Enter_The_Gungeon_Imitation.cpp" />
-    <ClCompile Include="..\Game.cpp" />
-    <ClCompile Include="..\GameObject.cpp" />
-    <ClCompile Include="..\InputManager.cpp" />
-    <ClCompile Include="..\Map.cpp" />
-    <ClCompile Include="..\Player.cpp" />
-    <ClCompile Include="..\TextureManager.cpp" />
-    <ClCompile Include="..\Weapon.cpp" />
+    <ClCompile Include="Boss.cpp" />
+    <ClCompile Include="Bullet.cpp" />
+    <ClCompile Include="Enemy.cpp" />
+    <ClCompile Include="Enter_The_Gungeon_Imitation.cpp" />
+    <ClCompile Include="Game.cpp" />
+    <ClCompile Include="GameObject.cpp" />
+    <ClCompile Include="InputManager.cpp" />
+    <ClCompile Include="Item.cpp" />
+    <ClCompile Include="Map.cpp" />
+    <ClCompile Include="Player.cpp" />
+    <ClCompile Include="TextureManager.cpp" />
+    <ClCompile Include="Weapon.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\..\..\..\..\Desktop\Enter_The_Gungeon_Imitation\Enter_The_Gungeon_Imitation\Enter_The_Gungeon_Imitation\InputManager.h" />
-    <ClInclude Include="..\Bullet.h" />
-    <ClInclude Include="..\Define.h" />
-    <ClInclude Include="..\Enemy.h" />
-    <ClInclude Include="..\Game.h" />
-    <ClInclude Include="..\GameObject.h" />
-    <ClInclude Include="..\Map.h" />
-    <ClInclude Include="..\Player.h" />
-    <ClInclude Include="..\TextureManager.h" />
-    <ClInclude Include="..\Vector2D.h" />
-    <ClInclude Include="..\Weapon.h" />
-    <ClInclude Include="..\WeaponConfig.h" />
+    <ClInclude Include="Boss.h" />
+    <ClInclude Include="Bullet.h" />
+    <ClInclude Include="Define.h" />
+    <ClInclude Include="Enemy.h" />
+    <ClInclude Include="Game.h" />
+    <ClInclude Include="GameObject.h" />
+    <ClInclude Include="InputManager.h" />
+    <ClInclude Include="Item.h" />
+    <ClInclude Include="Map.h" />
+    <ClInclude Include="MapConfig.h" />
+    <ClInclude Include="Player.h" />
+    <ClInclude Include="TextureManager.h" />
+    <ClInclude Include="Vector2D.h" />
+    <ClInclude Include="Weapon.h" />
+    <ClInclude Include="WeaponConfig.h" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="..\Enemies - Bullet Kin.png" />
-    <Image Include="..\The Robot.png" />
-    <Image Include="..\Ui.png" />
-    <Image Include="..\walls_floor.png" />
-    <Image Include="..\weapon.png" />
+    <Image Include="Bosses - Shades.png" />
+    <Image Include="Enemies - Bullet Kin.png" />
+    <Image Include="The Robot.png" />
+    <Image Include="Ui.png" />
+    <Image Include="walls_floor.png" />
+    <Image Include="weapon.png" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -62,26 +68,26 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
@@ -138,13 +144,10 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>C:\SDL2_image-2.8.8\include;C:\SDL2-2.30.11\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>"C:\SDL2_image-2.8.8\lib\x64\SDL2_image.lib";"C:\SDL2-2.30.11\lib\x64\SDL2.lib";%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>C:\SDL2-2.30.11\lib\x64;C:\SDL2_image-2.8.8\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -156,15 +159,13 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>C:\SDL2_image-2.8.8\include;C:\SDL2-2.30.11\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>"C:\SDL2_image-2.8.8\lib\x64\SDL2_image.lib";"C:\SDL2-2.30.11\lib\x64\SDL2.lib";%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>C:\SDL2-2.30.11\lib\x64;C:\SDL2_image-2.8.8\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
+  <Import Project="SDL.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

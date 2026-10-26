@@ -74,7 +74,9 @@ public:
     bool BounceDuringRoll(Vector2D bounceDir);
 
 private:
+    friend struct GameRegressionTests;
     Map* levelMap;
+    Vector2D lastSafePos;
     std::vector<Weapon*> weapons;
     size_t weaponIndex;
     Weapon* equippedGun;

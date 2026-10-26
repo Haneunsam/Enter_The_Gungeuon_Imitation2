@@ -1,0 +1,44 @@
+# Visual Studio caches and machine-specific settings
+.vs/
+ipch/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.db-shm
+*.VC.db-wal
+*.VC.VC.opendb
+
+# Build output directories, including copied assets and runtime DLLs
+[Dd]ebug/
+[Rr]elease/
+[Rr]elWithDebInfo/
+[Mm]inSizeRel/
+x64/
+x86/
+Win32/
+/artifacts/
+
+# C++ intermediate and generated build files outside output directories
+*.obj
+*.o
+*.pch
+*.gch
+*.pdb
+*.idb
+*.ipdb
+*.iobj
+*.ilk
+*.exp
+*.exe
+*.tlog/
+*.lastbuildstate
+*.exe.recipe
+*.vcxproj.FileListAbsolute.txt
+*.ifc
+*.ifc.dt.*
+*.module.json
+*.module.json.command

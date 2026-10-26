@@ -30,10 +30,11 @@ public:
     Vector2D GetWorldCenter() const override;
 
 private:
+    friend struct GameRegressionTests;
     int hp;
     int maxHp;
     float speed;
-    bool isFullyDead;
+    bool isFullyDead = false;
     Map* levelMap;
     SDL_Renderer* pRenderer;
 

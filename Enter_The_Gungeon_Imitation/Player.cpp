@@ -8,7 +8,7 @@
 #include <string>
 
 Player::Player(const char* texturesheet, SDL_Renderer* ren, float x, float y)
-    : GameObject(texturesheet, ren, x, y), levelMap(nullptr), weaponIndex(0)
+    : GameObject(texturesheet, ren, x, y), levelMap(nullptr), lastSafePos(x, y), weaponIndex(0)
 {
     maxHearts = 3;
     hp = maxHearts * 2;
@@ -199,7 +199,6 @@ void Player::Update(float deltaTime) {
         Vector2D center = GetWorldCenter();
         int col = (int)center.x / TILE_PIXEL;
         int row = (int)center.y / TILE_PIXEL;
-        static Vector2D lastSafePos = position;
 
         if (levelMap) {
             if (levelMap->GetTileType(col, row) != 7) lastSafePos = position;

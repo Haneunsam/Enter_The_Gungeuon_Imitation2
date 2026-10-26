@@ -12,12 +12,13 @@ GameObject::GameObject(const char* texturesheet, SDL_Renderer* ren, float x, flo
 
     flip = SDL_FLIP_NONE;
     width = 18; height = 18;
+    srcRect = {};
+    destRect = { static_cast<int>(x), static_cast<int>(y),
+        static_cast<int>(width * GLOBAL_SCALE), static_cast<int>(height * GLOBAL_SCALE) };
 }
 
 GameObject::~GameObject() {
-    if (objTexture) {
-        SDL_DestroyTexture(objTexture);
-    }
+    // Shared textures belong to TextureManager and outlive individual objects.
 }
 
 void GameObject::Update(float deltaTime) {

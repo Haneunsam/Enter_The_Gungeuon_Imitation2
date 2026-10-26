@@ -39,6 +39,7 @@ public:
     Vector2D blankCenterPos;        // 공포탄이 터진 중심 위치
 
 private:
+    friend struct GameRegressionTests;
     bool isRunning;
     SDL_Window* window;
     SDL_Renderer* renderer;
@@ -52,7 +53,7 @@ private:
     SDL_Texture* uiTexture;
 
     // ★ 2. 상태 제어용 변수
-    GameState currentState;
+    GameState currentState = GameState::MENU;
     SDL_Texture* menuBackgroundTexture; // 메인화면 배경 이미지
    
     // ★ 3. 헬퍼 함수
@@ -64,9 +65,9 @@ private:
     // ==========================================
     // ★ 추가된 보상방, 포탈, 아이템 시스템 변수들
     // ==========================================
-    int currentStage; // 0 = 일반 전투방, 1 = 보상방
-    bool isPortalActive;
-    SDL_Rect portalRect;
+    int currentStage = 0; // 0 = 일반 전투방, 1 = 보상방, 2 = 보스방
+    bool isPortalActive = false;
+    SDL_Rect portalRect = {};
 
     std::vector<Item*> items; // 땅에 떨어진 아이템들
 

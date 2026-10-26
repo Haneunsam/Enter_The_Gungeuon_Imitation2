@@ -234,9 +234,15 @@ void Map::ResolveEntityWallCollisions(float& posX, float& posY, float hitboxW, f
     for (int iter = 0; iter < 8; ++iter) {
         SDL_Rect p = { static_cast<int>(posX), static_cast<int>(posY), iw, ih };
         bool separated = false;
+        // Include a one-tile margin for wall rectangles extending past their tile.
+        // Recompute after each separation because the entity may enter a new tile.
+        const int firstCol = std::max(0, static_cast<int>(std::floor(posX / TILE_PIXEL)) - 1);
+        const int lastCol = std::min(ROOM_TILES_W - 1, static_cast<int>(std::floor((posX + iw) / TILE_PIXEL)) + 1);
+        const int firstRow = std::max(0, static_cast<int>(std::floor(posY / TILE_PIXEL)) - 1);
+        const int lastRow = std::min(ROOM_TILES_H - 1, static_cast<int>(std::floor((posY + ih) / TILE_PIXEL)) + 1);
 
-        for (int row = 0; row < ROOM_TILES_H && !separated; ++row) {
-            for (int col = 0; col < ROOM_TILES_W && !separated; ++col) {
+        for (int row = firstRow; row <= lastRow && !separated; ++row) {
+            for (int col = firstCol; col <= lastCol && !separated; ++col) {
 
                 int tileType = mapArray[row][col]; // ★ 변수 선언
 

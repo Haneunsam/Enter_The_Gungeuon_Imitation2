@@ -1,4 +1,4 @@
-﻿#include "Define.h"
+#include "Define.h"
 #include "Game.h"
 #include "InputManager.h"
 #include <iostream>
@@ -18,28 +18,46 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
     SDL_SetMainReady();
     int flags = fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
 
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::cerr << "SDL initialization failed: " << SDL_GetError() << '\n';
+        return;
+    }
+    if ((IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG) == 0) {
+        std::cerr << "PNG initialization failed: " << IMG_GetError() << '\n';
+        return;
+    }
+    window = SDL_CreateWindow(title, xpos, ypos, width, height, flags);
+    if (!window) {
+        std::cerr << "Window creation failed: " << SDL_GetError() << '\n';
+        return;
+    }
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer) {
+        std::cerr << "Renderer creation failed: " << SDL_GetError() << '\n';
+        return;
+    }
+    SDL_RenderSetLogicalSize(renderer, WINDOW_WIDTH, WINDOW_HEIGHT);
+    SDL_SetRenderDrawColor(renderer, 50, 50, 50, 255);
+
     if (TTF_Init() == -1) {
-        std::cout << "TTF 초기화 실패!" << std::endl;
-    }
-
-    mainFont = TTF_OpenFont("C:\\Windows\\Fonts\\consola.ttf", 24);
-    if (!mainFont) {
-        std::cout << "폰트 로드 실패!: " << TTF_GetError() << std::endl;
-    }
-
-    if (SDL_Init(SDL_INIT_VIDEO) == 0) {
-        window = SDL_CreateWindow(title, xpos, ypos, width, height, flags);
-        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-        if (renderer) {
-            SDL_RenderSetLogicalSize(renderer, WINDOW_WIDTH, WINDOW_HEIGHT);
-            SDL_SetRenderDrawColor(renderer, 50, 50, 50, 255);
-            isRunning = true;
-        }
+        std::cerr << "Font initialization failed: " << TTF_GetError() << '\n';
     }
     else {
-        isRunning = false; return;
+        // Prefer a bundled font; use the Windows installation only as a fallback.
+        const char* fontPaths[] = { "assets/fonts/main.ttf", "fonts/main.ttf", "main.ttf" };
+        for (const char* path : fontPaths) {
+            mainFont = TTF_OpenFont(path, 24);
+            if (mainFont) break;
+        }
+        if (!mainFont) {
+            if (const char* windowsDir = SDL_getenv("WINDIR")) {
+                const std::string fontPath = std::string(windowsDir) + "/Fonts/consola.ttf";
+                mainFont = TTF_OpenFont(fontPath.c_str(), 24);
+            }
+        }
+        if (!mainFont) std::cerr << "Font load failed: " << TTF_GetError() << '\n';
     }
-    IMG_Init(IMG_INIT_PNG);
+    isRunning = true;
 
     // ★ 초기 상태를 메인 메뉴로 설정합니다.
     currentState = GameState::MENU;
@@ -73,6 +91,13 @@ void Game::init(const char* title, int xpos, int ypos, int width, int height, bo
 
 // ★ 새 게임을 시작하거나 재시작할 때 모든 것을 초기화하는 함수
 void Game::ResetGame() {
+    currentStage = 0;
+    isPortalActive = false;
+    portalRect = {};
+    isBlankEffectActive = false;
+    currentBlankRadius = 0.0f;
+    blankCenterPos = {};
+    camera = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
     // 1. 기존 데이터 정리 (메모리 누수 방지)
     if (player) { delete player; player = nullptr; }
     for (auto e : enemies) { delete e; }
@@ -126,6 +151,7 @@ void Game::ResetGame() {
         delete item;
     }
     items.clear();
+    lastTime = SDL_GetTicks();
 }
 
 void Game::handleEvents() {
@@ -185,6 +211,39 @@ void Game::update() {
             boss->Update(deltaTime, player->GetWorldCenter(), enemies);
         }
 
+        // Resolve blanks after enemy updates and before incoming-bullet collisions.
+        if (player && player->ConsumeBlankSignal()) {
+            // 1. 공포탄 이펙트 초기화
+            isBlankEffectActive = true;
+            currentBlankRadius = 0.0f;
+            blankCenterPos = player->GetWorldCenter(); // 플레이어 위치에서 터짐
+
+            // 2. 적 총알 모두 제거
+            for (Enemy* enemy : enemies) {
+                for (auto b : enemy->GetBullets()) { delete b; }
+                enemy->GetBullets().clear();
+            }
+            if (boss) {
+                for (auto b : boss->GetBullets()) { delete b; }
+                boss->GetBullets().clear();
+            }
+
+            // 3. 범위 안의 적 넉백 처리
+            for (Enemy* e : enemies) {
+                if (!e->IsAlive() || e->IsFalling()) continue;
+
+                Vector2D eCenter = e->GetWorldCenter();
+                Vector2D diff = eCenter - blankCenterPos;
+                float dist = diff.Length();
+
+                // 최대 범위(maxBlankRadius) 안에 있다면 밀어냄
+                if (dist < maxBlankRadius) {
+                    Vector2D pushDir = diff.Normalized();
+                    e->ApplyKnockback(pushDir, 1000.0f);
+                }
+            }
+        }
+
         // 3. 충돌 및 이벤트 처리
         HandleCollisions(deltaTime);
 
@@ -235,42 +294,7 @@ void Game::update() {
             currentState = GameState::GAMEOVER;
         }
 
-        // =========================================================
-        // ★ 7. 공포탄 (Blank) 발동 처리 (반드시 PLAYING 블록 안에서, player가 있을 때만!)
-        // =========================================================
-        if (player && player->ConsumeBlankSignal()) {
-            // 1. 공포탄 이펙트 초기화
-            isBlankEffectActive = true;
-            currentBlankRadius = 0.0f;
-            blankCenterPos = player->GetWorldCenter(); // 플레이어 위치에서 터짐
-
-            // 2. 적 총알 모두 제거
-            for (Enemy* enemy : enemies) {
-                for (auto b : enemy->GetBullets()) { delete b; }
-                enemy->GetBullets().clear();
-            }
-            if (boss) {
-                for (auto b : boss->GetBullets()) { delete b; }
-                boss->GetBullets().clear();
-            }
-
-            // 3. 범위 안의 적 넉백 처리
-            for (Enemy* e : enemies) {
-                if (e->IsDead() || e->IsFalling()) continue;
-
-                Vector2D eCenter = e->GetWorldCenter();
-                Vector2D diff = eCenter - blankCenterPos;
-                float dist = diff.Length();
-
-                // 최대 범위(maxBlankRadius) 안에 있다면 밀어냄
-                if (dist < maxBlankRadius) {
-                    Vector2D pushDir = diff.Normalized();
-                    e->ApplyKnockback(pushDir, 1000.0f);
-                }
-            }
-        }
-
-        // 8. 파동(Shockwave) 크기 업데이트 (일시정지나 게임오버 땐 멈추도록 이곳에 배치)
+        // 공포탄 파동 크기 업데이트
         if (isBlankEffectActive) {
             currentBlankRadius += 1200.0f * deltaTime;
             if (currentBlankRadius >= maxBlankRadius) {
@@ -289,6 +313,7 @@ void Game::HandleCollisions(float deltaTime) {
 
     // [1] 플레이어 총알 -> 적 피격 (관통 및 폭발)
     for (auto b : player->GetBullets()) {
+        if (b->IsDead()) continue;
         for (auto e : enemies) {
             if (e->IsAlive() && CheckCollision(b, e)) {
                 if (b->canPierce) {
@@ -327,7 +352,7 @@ void Game::HandleCollisions(float deltaTime) {
         // 적 총알 검사 (구르고 있지 않을 때만)
         if (!player->IsRolling()) {
             for (auto b : e->GetBullets()) {
-                if (CheckCollision(b, player)) {
+                if (!b->IsDead() && CheckCollision(b, player)) {
                     player->TakeDamage(1);
                     b->Destroy();
                 }
@@ -357,6 +382,7 @@ void Game::HandleCollisions(float deltaTime) {
     if (boss && !boss->IsDead()) {
         // --- 플레이어 총알 -> 보스 피격 로직 ---
         for (auto b : player->GetBullets()) {
+            if (b->IsDead()) continue;
             if (CheckCollision(b, boss)) {
                 if (b->canPierce) {
                     if (b->hasHitBoss) continue;
@@ -384,7 +410,7 @@ void Game::HandleCollisions(float deltaTime) {
         // --- 보스 총알 -> 플레이어 피격 (구르지 않을 때만) ---
         if (!player->IsRolling()) {
             for (auto b : boss->GetBullets()) {
-                if (CheckCollision(b, player)) {
+                if (!b->IsDead() && CheckCollision(b, player)) {
                     player->TakeDamage(1);
                     b->Destroy();
                 }
@@ -515,7 +541,7 @@ void Game::render() {
 
                 // 삼각함수를 이용해 원형으로 점을 찍습니다 (각도를 1도씩 증가)
                 for (int i = 0; i < 360; i += 1) {
-                    float rad = i * (M_PI / 180.0f);
+                    float rad = static_cast<float>(i * (M_PI / 180.0));
                     SDL_RenderDrawPoint(renderer, cx + (int)(cos(rad) * currentR), cy + (int)(sin(rad) * currentR));
                 }
             }
@@ -602,25 +628,30 @@ void Game::RenderTextCentered(const std::string& text, int x, int y, SDL_Color c
 }
 
 void Game::clean() {
-    if (player) delete player;
-    if (gameMap) delete gameMap;
-    for (auto e : enemies) {
-        delete e;
-    }
+    isRunning = false;
+    delete player;
+    player = nullptr;
+    for (auto e : enemies) delete e;
     enemies.clear();
-    for (auto item : items) {
-        delete item;
-    }
+    delete boss;
+    boss = nullptr;
+    delete gameMap;
+    gameMap = nullptr;
+    for (auto item : items) delete item;
     items.clear();
 
-    if (boss) { delete boss; boss = nullptr; }
-
-    if (uiTexture) SDL_DestroyTexture(uiTexture);
-    if (menuBackgroundTexture) SDL_DestroyTexture(menuBackgroundTexture); // 메모리 누수 방지
-
-
-    SDL_DestroyWindow(window);
+    SDL_DestroyTexture(uiTexture);
+    uiTexture = nullptr;
+    SDL_DestroyTexture(menuBackgroundTexture);
+    menuBackgroundTexture = nullptr;
+    TextureManager::Clear(renderer);
+    if (mainFont) TTF_CloseFont(mainFont);
+    mainFont = nullptr;
     SDL_DestroyRenderer(renderer);
+    renderer = nullptr;
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    if (TTF_WasInit()) TTF_Quit();
     IMG_Quit();
     SDL_Quit();
 }

@@ -25,6 +25,8 @@ Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Ve
     width = 4;
     height = 4;
     srcRect = { 427, 34, width, height };
+    destRect = { static_cast<int>(x), static_cast<int>(y),
+        static_cast<int>(width * GLOBAL_SCALE), static_cast<int>(height * GLOBAL_SCALE) };
 
     // 기본 탄환(프로필 미사용)은 특수효과를 끈다.
     canPierce = false;
@@ -35,7 +37,7 @@ Bullet::Bullet(const char* texturesheet, SDL_Renderer* ren, float x, float y, Ve
 
 // 생성자 2: 플레이어/보스용 (WeaponProfile 기반)
 Bullet::Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponProfile& p)
-    : GameObject(p.bulletTexture, ren, x, y) // RGB Key 인자 제거 (보통은 필요 없음)
+    : GameObject(p.bulletTexture, ren, x, y, p.bulletKeyR, p.bulletKeyG, p.bulletKeyB)
 {
     direction = dir;
     damage = p.damage;
@@ -54,6 +56,8 @@ Bullet::Bullet(SDL_Renderer* ren, float x, float y, Vector2D dir, const WeaponPr
     width = p.bulletW;
     height = p.bulletH;
     srcRect = p.bulletSrc;
+    destRect = { static_cast<int>(x), static_cast<int>(y),
+        static_cast<int>(width * GLOBAL_SCALE), static_cast<int>(height * GLOBAL_SCALE) };
     canPierce = p.canPierce;
     isExplosive = p.isExplosive;
     explosionRadius = p.explosionRadius;

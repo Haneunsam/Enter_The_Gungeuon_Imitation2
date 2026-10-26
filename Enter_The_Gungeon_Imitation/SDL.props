@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <!-- Override these properties in a local .props file, environment, or /p arguments. -->
+    <SDL2Root Condition="'$(SDL2Root)'==''">C:\SDL2-2.30.11</SDL2Root>
+    <SDL2ImageRoot Condition="'$(SDL2ImageRoot)'==''">C:\SDL2_image-2.8.8</SDL2ImageRoot>
+    <SDL2TtfRoot Condition="'$(SDL2TtfRoot)'==''">C:\SDL2_ttf-2.22.0</SDL2TtfRoot>
+    <SDLArchitecture Condition="'$(Platform)'=='x64'">x64</SDLArchitecture>
+    <SDLArchitecture Condition="'$(Platform)'=='Win32'">x86</SDLArchitecture>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SDL2Root)\include;$(SDL2ImageRoot)\include;$(SDL2TtfRoot)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(SDL2Root)\lib\$(SDLArchitecture);$(SDL2ImageRoot)\lib\$(SDLArchitecture);$(SDL2TtfRoot)\lib\$(SDLArchitecture);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL2.lib;SDL2_image.lib;SDL2_ttf.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+</Project>
